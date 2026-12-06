@@ -15,7 +15,7 @@ import {
   TransactionInstruction,
 } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, createTransferInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { Direction, DIRECTION_CODE, PYTH_FEED_ID, STATUS, Status, authorityPda, barrierPda, configPda, fromE8 } from "@shield/sdk";
+import { ASSETS, Asset, Direction, DIRECTION_CODE, PYTH_FEED_ID, STATUS, Status, authorityPda, barrierPda, configPda, fromE8 } from "@shield/sdk";
 import { devnet, env, repoRoot, require } from "./env.js";
 import { PoolView, poolFromMarket } from "./pool.js";
 export type { PoolView };
@@ -27,12 +27,13 @@ const pmMath = require("@pm-amm/sdk/math");
 const { HermesClient } = require("@pythnetwork/hermes-client");
 const { PythSolanaReceiver } = require("@pythnetwork/pyth-solana-receiver");
 
-export const SOL_FEED_HEX = PYTH_FEED_ID.SOL;
-const SOL_FEED = "0x" + SOL_FEED_HEX;
+const feedOf = (asset: Asset) => "0x" + PYTH_FEED_ID[asset];
+const ASSET_OF_FEED = new Map<string, Asset>(ASSETS.map((a) => [PYTH_FEED_ID[a], a]));
 const PROTOCOL_DAO = new PublicKey("4qXyczAr5DuBVaHUwmZT5Xt6hgQ6RwqBYcFGtrv8QEph");
 
 export type BarrierView = {
   address: string;
+  asset: Asset;
   direction: Direction;
   strikeE8: bigint;
   strike: number;
@@ -78,8 +79,8 @@ export class Chain {
 
   // ---------- reads ----------
 
-  async latestPrice(): Promise<LatestPrice> {
-    const r = await this.hermes.getLatestPriceUpdates([SOL_FEED], { encoding: "base64", parsed: true });
+  async latestPrice(asset: Asset = "SOL"): Promise<LatestPrice> {
+    const r = await this.hermes.getLatestPriceUpdates([feedOf(asset)], { encoding: "base64", parsed: true });
     const p = r.parsed[0].price;
     if (p.expo !== -8) throw new Error(`unexpected Pyth exponent ${p.expo}`);
     const priceE8 = BigInt(p.price);
@@ -87,21 +88,40 @@ export class Chain {
   }
 
   /** The signed Pyth update nearest after `t` (Hermes serves history, so a past wick can still be proven). */
-  async priceAt(t: number): Promise<LatestPrice> {
-    const r = await this.hermes.getPriceUpdatesAtTimestamp(t, [SOL_FEED], { encoding: "base64", parsed: true });
+  async priceAt(t: number, asset: Asset = "SOL"): Promise<LatestPrice> {
+    const r = await this.hermes.getPriceUpdatesAtTimestamp(t, [feedOf(asset)], { encoding: "base64", parsed: true });
     const p = r.parsed[0].price;
     if (p.expo !== -8) throw new Error(`unexpected Pyth exponent ${p.expo}`);
     const priceE8 = BigInt(p.price);
     return { priceE8, price: fromE8(priceE8), publishTime: p.publish_time, data: r.binary.data };
   }
 
+  /**
+   * The latest price of every asset in one Hermes request (the watcher's tick). The signed data covers all
+   * feeds at once, so it is not returned: a touch asks for its own feed's update with `priceAt`.
+   */
+  async latestAll(): Promise<Record<Asset, { price: number; publishTime: number }>> {
+    const r = await this.hermes.getLatestPriceUpdates(ASSETS.map(feedOf), { parsed: true });
+    const out = {} as Record<Asset, { price: number; publishTime: number }>;
+    for (const row of r.parsed) {
+      const asset = ASSET_OF_FEED.get(String(row.id).replace(/^0x/, ""));
+      if (!asset) continue;
+      if (row.price.expo !== -8) throw new Error(`unexpected Pyth exponent ${row.price.expo}`);
+      out[asset] = { price: fromE8(BigInt(row.price.price)), publishTime: row.price.publish_time };
+    }
+    return out;
+  }
+
   async barrierMarkets(): Promise<BarrierView[]> {
     const all = await this.program.account.barrierMarket.all();
-    return all.map(({ publicKey, account: a }: any) => {
+    return all.flatMap(({ publicKey, account: a }: any) => {
+      const asset = ASSET_OF_FEED.get(Buffer.from(a.feedId).toString("hex"));
+      if (!asset) return [];
       const status = STATUS[a.status as number];
       const touched = status === "Touched" || (status === "ResolvedYes" && Number(a.touchPublishTime) > 0);
-      return {
+      return [{
         address: publicKey.toBase58(),
+        asset,
         direction: a.direction === DIRECTION_CODE.below ? "below" : "above",
         strikeE8: BigInt(a.strikeE8.toString()),
         strike: fromE8(BigInt(a.strikeE8.toString())),
@@ -113,7 +133,7 @@ export class Chain {
         touchPublishTime: touched ? Number(a.touchPublishTime) : null,
         totalCover: Number(a.totalCover) / 1e6,
         shieldCount: a.shieldCount,
-      } satisfies BarrierView;
+      } satisfies BarrierView];
     });
   }
 
@@ -147,8 +167,8 @@ export class Chain {
     return this.pm.marketPda(h.readBigUInt64LE(0));
   }
 
-  barrierFor(direction: Direction, strikeE8: bigint, expiryTs: number): PublicKey {
-    return barrierPda(this.programId, SOL_FEED_HEX, direction, strikeE8, expiryTs);
+  barrierFor(direction: Direction, strikeE8: bigint, expiryTs: number, asset: Asset = "SOL"): PublicKey {
+    return barrierPda(this.programId, PYTH_FEED_ID[asset], direction, strikeE8, expiryTs);
   }
 
   // ---------- writes ----------
@@ -212,11 +232,11 @@ export class Chain {
   }
 
   /** Posts fully verified Pyth updates (non-atomic) and runs consumer ixs, then closes the update accounts. */
-  async withPostedPrice(updateData: string[], consumer: (priceUpdate: PublicKey) => Promise<TransactionInstruction[]>, units: number): Promise<string[]> {
+  async withPostedPrice(updateData: string[], consumer: (priceUpdate: PublicKey) => Promise<TransactionInstruction[]>, units: number, asset: Asset = "SOL"): Promise<string[]> {
     const builder = this.receiver.newTransactionBuilder({ closeUpdateAccounts: true });
     await builder.addPostPriceUpdates(updateData);
     await builder.addPriceConsumerInstructions(async (getAccount: (id: string) => PublicKey) => {
-      const ixs = await consumer(getAccount(SOL_FEED));
+      const ixs = await consumer(getAccount(feedOf(asset)));
       return ixs.map((instruction, i) => ({ instruction, signers: [], computeUnits: i === 0 ? units : 0 }));
     });
     const txs = await builder.buildVersionedTransactions({ computeUnitPriceMicroLamports: await this.priorityFee(), tightComputeBudget: false });
@@ -244,17 +264,18 @@ export class Chain {
   }
 
   /** create_market + treasury deposit in ONE transaction (SPIKES S2 gotcha). */
-  async createAndSeed(a: { direction: Direction; strikeE8: bigint; expiryTs: number; initialPriceBps: number; name: string; seedUsdc: number; price?: LatestPrice }) {
-    const barrier = this.barrierFor(a.direction, a.strikeE8, a.expiryTs);
+  async createAndSeed(a: { direction: Direction; strikeE8: bigint; expiryTs: number; initialPriceBps: number; name: string; seedUsdc: number; price?: LatestPrice; asset?: Asset }) {
+    const asset = a.asset ?? "SOL";
+    const barrier = this.barrierFor(a.direction, a.strikeE8, a.expiryTs, asset);
     const pmMarket = this.pmMarketFor(barrier);
     const yesMint: PublicKey = this.pm.yesMint(pmMarket);
     const noMint: PublicKey = this.pm.noMint(pmMarket);
-    const latest = a.price ?? (await this.latestPrice());
+    const latest = a.price ?? (await this.latestPrice(asset));
     const sigs = await this.withPostedPrice(
       latest.data,
       async (priceUpdate) => {
         const create = await this.program.methods
-          .createMarket(Array.from(Buffer.from(SOL_FEED_HEX, "hex")), DIRECTION_CODE[a.direction], new BN(a.strikeE8.toString()), new BN(a.expiryTs), a.initialPriceBps, a.name)
+          .createMarket(Array.from(Buffer.from(PYTH_FEED_ID[asset], "hex")), DIRECTION_CODE[a.direction], new BN(a.strikeE8.toString()), new BN(a.expiryTs), a.initialPriceBps, a.name)
           .accounts({
             keeper: this.keeper.publicKey,
             authority: this.authority,
@@ -277,30 +298,32 @@ export class Chain {
         return [create, deposit];
       },
       1_300_000,
+      asset,
     );
     return { barrier, pmMarket, sig: sigs[sigs.length - 1] };
   }
 
-  async touch(barrier: string, updateData: string[]): Promise<string> {
+  async touch(barrier: string, updateData: string[], asset: Asset = "SOL"): Promise<string> {
     const sigs = await this.withPostedPrice(
       updateData,
       async (priceUpdate) => [
         await this.program.methods.touch().accounts({ submitter: this.keeper.publicKey, barrierMarket: new PublicKey(barrier), priceUpdate }).instruction(),
       ],
       100_000,
+      asset,
     );
     return sigs[sigs.length - 1];
   }
 
   /** The same post-and-touch sequence, built for any wallet to sign and pay for: touch is permissionless. */
-  async touchTxsFor(owner: PublicKey, barrier: string, updateData: string[]): Promise<string[]> {
+  async touchTxsFor(owner: PublicKey, barrier: string, updateData: string[], asset: Asset = "SOL"): Promise<string[]> {
     const wallet = { publicKey: owner, signTransaction: async (t: any) => t, signAllTransactions: async (t: any) => t };
     const receiver = new PythSolanaReceiver({ connection: this.conn, wallet: wallet as any });
     const builder = receiver.newTransactionBuilder({ closeUpdateAccounts: true });
     await builder.addPostPriceUpdates(updateData);
     await builder.addPriceConsumerInstructions(async (getAccount: (id: string) => PublicKey) => [
       {
-        instruction: await this.program.methods.touch().accounts({ submitter: owner, barrierMarket: new PublicKey(barrier), priceUpdate: getAccount(SOL_FEED) }).instruction(),
+        instruction: await this.program.methods.touch().accounts({ submitter: owner, barrierMarket: new PublicKey(barrier), priceUpdate: getAccount(feedOf(asset)) }).instruction(),
         signers: [],
         computeUnits: 100_000,
       },

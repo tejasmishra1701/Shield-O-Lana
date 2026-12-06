@@ -11,7 +11,7 @@ import {
   TransactionInstruction,
 } from "@solana/web3.js";
 import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { authorityPda, lpEstimate, shieldPda } from "@shield/sdk";
+import { ASSETS, PYTH_FEED_ID, authorityPda, lpEstimate, shieldPda } from "@shield/sdk";
 import idl from "@shield/sdk/idl/shield.json";
 
 const require = createRequire(import.meta.url);
@@ -141,6 +141,7 @@ export async function holdingsOf(owner: PublicKey) {
     .map((m, i) => ({
       market: m.address,
       pmMarket: m.pmMarket,
+      asset: m.asset ?? "SOL",
       direction: m.direction,
       strike: m.strike,
       expiryTs: m.expiryTs,
@@ -178,6 +179,7 @@ export async function shieldsOf(owner: PublicKey) {
         shield: publicKey.toBase58(),
         barrierMarket: s.barrierMarket.toBase58(),
         pmMarket: pmMarket.toBase58(),
+        asset: ASSETS.find((a) => PYTH_FEED_ID[a] === Buffer.from(b.feedId).toString("hex")) ?? "SOL",
         direction: b.direction === 0 ? "below" : "above",
         strike: Number(b.strikeE8) / 1e8,
         expiryTs: Number(b.expiryTs),
@@ -264,6 +266,7 @@ export async function poolsFor(owner: PublicKey | null) {
     out.push({
       market: m.address,
       pmMarket: m.pmMarket,
+      asset: m.asset ?? "SOL",
       direction: m.direction,
       strike: m.strike,
       expiryTs: m.expiryTs,
@@ -279,7 +282,7 @@ export async function poolsFor(owner: PublicKey | null) {
       position,
     });
   }
-  return { spot: body.spot, pools: out };
+  return { spot: body.spot, spots: body.spots ?? { SOL: body.spot }, pools: out };
 }
 
 /** Deposits stop this close to expiry: the pool has little left to underwrite. */

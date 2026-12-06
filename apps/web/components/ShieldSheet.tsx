@@ -54,7 +54,7 @@ export function ShieldSheet({ position, spot, onClose }: { position: ManualPosit
 
   const fetchQuote = useCallback(
     async (wi: Window, expiry?: number): Promise<Quote> => {
-      const qs = new URLSearchParams({ asset: "SOL", side: position.side, liq: String(position.liq), cover: String(coverFor(wi)), window: wi });
+      const qs = new URLSearchParams({ asset: position.asset, side: position.side, liq: String(position.liq), cover: String(coverFor(wi)), window: wi });
       if (expiry) qs.set("expiry", String(expiry));
       const r = await fetch(`/api/quote?${qs}`, { cache: "no-store" });
       const q: Quote = await r.json();
@@ -63,7 +63,7 @@ export function ShieldSheet({ position, spot, onClose }: { position: ManualPosit
       }
       return q;
     },
-    [position.side, position.liq, coverFor, caps],
+    [position.asset, position.side, position.liq, coverFor, caps],
   );
 
   const loadAll = useCallback(async () => {
@@ -94,7 +94,7 @@ export function ShieldSheet({ position, spot, onClose }: { position: ManualPosit
     if (!q || q === "loading") return;
     setPhase({ kind: "creating" });
     try {
-      await api("/api/ensure", { method: "POST", body: JSON.stringify({ direction: q.direction, strike: q.strike, expiry: q.expiry }) });
+      await api("/api/ensure", { method: "POST", body: JSON.stringify({ asset: position.asset, direction: q.direction, strike: q.strike, expiry: q.expiry }) });
       const fresh = await fetchQuote(win, q.expiry);
       setQuotes((x) => ({ ...x, [win]: fresh }));
       setPhase({ kind: "idle" });
@@ -110,7 +110,7 @@ export function ShieldSheet({ position, spot, onClose }: { position: ManualPosit
     try {
       const r = await api<{ tx: string }>("/api/tx/buy", {
         method: "POST",
-        body: JSON.stringify({ owner: w.address, side: position.side, liq: position.liq, cover: coverFor(win), window: win, expiry: qq.expiry }),
+        body: JSON.stringify({ owner: w.address, asset: position.asset, side: position.side, liq: position.liq, cover: coverFor(win), window: win, expiry: qq.expiry }),
       });
       const sig = await w.signAndSend(r.tx);
       setPhase({ kind: "done", sig });
@@ -129,7 +129,7 @@ export function ShieldSheet({ position, spot, onClose }: { position: ManualPosit
       <div className="sheet" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-h">
           <span className="meta">
-            SOL {position.side} · {Number(position.leverage.toFixed(1))}x · entry {usd(position.entry)}
+            {position.asset} {position.side} · {Number(position.leverage.toFixed(1))}x · entry {usd(position.entry)}
           </span>
           <button className="icon ghost" onClick={onClose} aria-label="Close">
             <X size={16} strokeWidth={1.5} />
@@ -199,7 +199,7 @@ export function ShieldSheet({ position, spot, onClose }: { position: ManualPosit
             </div>
             <div className="pays">
               <span className="barrier" />
-              If SOL touches <b>{usd(shown.strike)}</b> before <b>{shown.expiry ? localTime(shown.expiry) : "expiry"}</b>, Shield pays you <b>{usdc(coverFor(win))}</b>
+              If {position.asset} touches <b>{usd(shown.strike)}</b> before <b>{shown.expiry ? localTime(shown.expiry) : "expiry"}</b>, Shield pays you <b>{usdc(coverFor(win))}</b>
             </div>
           </>
         )}

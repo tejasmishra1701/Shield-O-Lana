@@ -1,4 +1,5 @@
 "use client";
+import { ASSETS, type Asset } from "@shield/sdk";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { api, useWallet } from "@/lib/wallet";
@@ -8,6 +9,7 @@ import { explorerTx, localTime, pct, usd, usdc } from "@/lib/format";
 
 type M = {
   address: string;
+  asset?: Asset;
   direction: "below" | "above";
   strike: number;
   expiryTs: number;
@@ -22,7 +24,8 @@ type M = {
 };
 
 export default function Markets() {
-  const [data, setData] = useState<{ spot: number; sigma: number; markets: M[] } | null>(null);
+  const [data, setData] = useState<{ spot: number; sigma: number; spots?: Partial<Record<Asset, number>>; sigmas?: Partial<Record<Asset, number>>; markets: M[] } | null>(null);
+  const [asset, setAsset] = useState<Asset>("SOL");
   const [err, setErr] = useState<string | null>(null);
   const w = useWallet();
   const [trade, setTrade] = useState<TradeTarget | null>(null);
@@ -66,7 +69,11 @@ export default function Markets() {
     return () => clearInterval(t);
   }, []);
 
-  const live = data?.markets.filter((m) => m.status === "Open" || m.status === "Touched") ?? [];
+  const allLive = data?.markets.filter((m) => m.status === "Open" || m.status === "Touched") ?? [];
+  const listed = ASSETS.filter((a) => a === "SOL" || allLive.some((m) => (m.asset ?? "SOL") === a));
+  const live = allLive.filter((m) => (m.asset ?? "SOL") === asset);
+  const spot = data ? (data.spots?.[asset] ?? data.spot) : null;
+  const sigma = data ? (data.sigmas?.[asset] ?? data.sigma) : null;
   const groups = [...new Set(live.map((m) => m.expiryTs))].sort((a, b) => a - b);
   // The main chart shows the fullest ladder, the core strikes for one expiry.
   const core = groups.map((e) => live.filter((m) => m.expiryTs === e)).sort((a, b) => b.length - a.length)[0] ?? [];
@@ -76,13 +83,13 @@ export default function Markets() {
       <div className="head">
         <div>
           <h1>Markets</h1>
-          <p className="sub">Each market pays 1 USDC per YES share if SOL touches its strike before expiry. The keeper keeps a ladder of strikes around spot</p>
+          <p className="sub">Each market pays 1 USDC per YES share if the price touches its strike before expiry. The keeper keeps a ladder of strikes around spot</p>
         </div>
         {data && (
           <div className="figure">
-            <div className="label">SOL · Pyth</div>
-            <div className="value">{usd(data.spot)}</div>
-            <div className="meta">Volatility {pct(data.sigma, 0)} a year</div>
+            <div className="label">{asset} · Pyth</div>
+            <div className="value">{usd(spot)}</div>
+            <div className="meta">Volatility {pct(sigma, 0)} a year</div>
           </div>
         )}
       </div>
@@ -93,6 +100,15 @@ export default function Markets() {
         </div>
       )}
 
+      {listed.length > 1 && (
+        <div className="seg" style={{ marginBottom: 24, width: "fit-content" }}>
+          {listed.map((a) => (
+            <button key={a} className={asset === a ? "on" : ""} onClick={() => setAsset(a)}>
+              {a}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="stack">
         {data && core.length >= 3 && (
           <section className="card">
@@ -111,7 +127,7 @@ export default function Markets() {
                 </span>
               </div>
             </div>
-            <OddsChart spot={data.spot} markets={core} />
+            <OddsChart spot={spot ?? data.spot} markets={core} />
           </section>
         )}
 
@@ -142,7 +158,7 @@ export default function Markets() {
                     <tr key={h.market + side}>
                       <td>
                         <span className="barrier" />
-                        SOL {side === "yes" ? "touches" : "does not touch"} <span className="mono">{usd(h.strike)}</span>
+                        {h.asset ?? "SOL"} {side === "yes" ? "touches" : "does not touch"} <span className="mono">{usd(h.strike)}</span>
                         <div className="caption">Expires {localTime(h.expiryTs)}</div>
                       </td>
                       <td className="num r">
@@ -161,7 +177,7 @@ export default function Markets() {
                       </td>
                       <td className="r">
                         {live && h.expiryTs > Date.now() / 1000 + 30 && (
-                          <button className="small" onClick={() => setTrade({ market: h.market, direction: h.direction, strike: h.strike, expiryTs: h.expiryTs, sell: { side, amount } })}>
+                          <button className="small" onClick={() => setTrade({ market: h.market, asset: h.asset, direction: h.direction, strike: h.strike, expiryTs: h.expiryTs, sell: { side, amount } })}>
                             Sell
                           </button>
                         )}
@@ -217,7 +233,7 @@ export default function Markets() {
                       <td className="r">
                         {m.status === "Open" && Date.now() / 1000 > m.expiryTs && <ProveButton market={m.address} onResult={setMsg} />}
                         {m.status === "Open" && m.tradable !== false && Date.now() / 1000 <= m.expiryTs && (
-                          <button className="small" onClick={() => setTrade({ market: m.address, direction: m.direction, strike: m.strike, expiryTs: m.expiryTs })}>
+                          <button className="small" onClick={() => setTrade({ market: m.address, asset: m.asset, direction: m.direction, strike: m.strike, expiryTs: m.expiryTs })}>
                             Trade
                           </button>
                         )}
@@ -235,7 +251,7 @@ export default function Markets() {
   );
 }
 
-type Holding = { market: string; pmMarket: string; direction: "below" | "above"; strike: number; expiryTs: number; status: string; poolPrice: number | null; yes: number; no: number };
+type Holding = { asset?: string; market: string; pmMarket: string; direction: "below" | "above"; strike: number; expiryTs: number; status: string; poolPrice: number | null; yes: number; no: number };
 
 function Odds({ pool, fair }: { pool: number | null; fair: number | null }) {
   return (

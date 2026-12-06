@@ -10,7 +10,7 @@ import { shareUrl } from "@/lib/share";
 export function PositionRow({ p, spot, size, onShield, onRemove }: { p: ManualPosition; spot: number | null; size?: number; onShield: () => void; onRemove?: () => void }) {
   const long = p.side === "long";
   const dist = spot ? (long ? (spot - p.liq) / spot : (p.liq - spot) / spot) : null;
-  const choice = spot ? selectStrike({ asset: "SOL", side: p.side, liq: p.liq, spot, window: "day" }) : null;
+  const choice = spot ? selectStrike({ asset: p.asset, side: p.side, liq: p.liq, spot, window: "day" }) : null;
   const strike = choice?.ok ? choice.strike : null;
   const Icon = long ? ArrowUpRight : ArrowDownRight;
   const [copied, setCopied] = useState(false);
@@ -25,7 +25,7 @@ export function PositionRow({ p, spot, size, onShield, onRemove }: { p: ManualPo
         <div className="title">
           <span className="side">
             <Icon size={16} strokeWidth={1.5} />
-            SOL {p.side}
+            {p.asset} {p.side}
           </span>
           <span className="muted mono">{Number(p.leverage.toFixed(1))}x</span>
         </div>

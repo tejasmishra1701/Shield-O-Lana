@@ -10,7 +10,7 @@ export async function POST(req: NextRequest) {
   try {
     const b = await req.json();
     const owner = new PublicKey(b.owner);
-    const qs = new URLSearchParams({ asset: "SOL", side: b.side, liq: String(b.liq), cover: String(b.cover), window: b.window, ...(b.expiry ? { expiry: String(b.expiry) } : {}) });
+    const qs = new URLSearchParams({ asset: String(b.asset ?? "SOL"), side: b.side, liq: String(b.liq), cover: String(b.cover), window: b.window, ...(b.expiry ? { expiry: String(b.expiry) } : {}) });
     const q = (await keeper(`/quote?${qs}`)).body;
     if (!q.ok || !q.exists) return ok({ error: q.error ?? q.reason ?? "market does not exist", quote: q }, 409);
     return ok({ ...(await buildBuy(owner, q)), quote: q });

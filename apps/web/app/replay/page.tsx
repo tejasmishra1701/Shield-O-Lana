@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/wallet";
 import { usd, usdc } from "@/lib/format";
 
+import { ASSETS, type Asset } from "@shield/sdk";
 type Side = "long" | "short";
 type Candle = { time: number; open: number; high: number; low: number; close: number };
 type Day = {
@@ -38,6 +39,7 @@ const dayLabel = (ts: number) => new Date(ts * 1000).toLocaleDateString(undefine
 const signed = (x: number) => (x === 0 ? "0.00 USDC" : `${x > 0 ? "+" : "−"}${Math.abs(x).toFixed(2)} USDC`);
 
 export default function ReplayPage() {
+  const [asset, setAsset] = useState<Asset>("SOL");
   const [side, setSide] = useState<Side>("long");
   const [leverage, setLeverage] = useState<number>(10);
   const [margin, setMargin] = useState<number>(100);
@@ -47,13 +49,13 @@ export default function ReplayPage() {
   useEffect(() => {
     let stale = false;
     setErr(null);
-    api<Replay>(`/api/replay?${new URLSearchParams({ side, leverage: String(leverage), cover: String(margin) })}`)
+    api<Replay>(`/api/replay?${new URLSearchParams({ asset, side, leverage: String(leverage), cover: String(margin) })}`)
       .then((d) => !stale && setR(d))
       .catch((e) => !stale && (setR(null), setErr(e.message)));
     return () => {
       stale = true;
     };
-  }, [side, leverage, margin]);
+  }, [asset, side, leverage, margin]);
 
   const s = r?.summary;
   const saved = s ? s.withShield - s.without : 0;
@@ -64,7 +66,7 @@ export default function ReplayPage() {
         <div>
           <h1>Would Shield have paid?</h1>
           <p className="sub">
-            The last 7 days of SOL, replayed. Each day at 00:00 UTC a fresh position opens at the day&apos;s first price with a Day shield covering its margin
+            The last 7 days of {asset}, replayed. Each day at 00:00 UTC a fresh position opens at the day&apos;s first price with a Day shield covering its margin
           </p>
         </div>
         {s && (
@@ -79,6 +81,16 @@ export default function ReplayPage() {
       <div className="stack">
         <section className="card">
           <div className="replay-controls">
+            <label>
+              <span className="secondary">Asset</span>
+              <div className="seg">
+                {ASSETS.map((x) => (
+                  <button key={x} className={asset === x ? "on" : ""} onClick={() => setAsset(x)}>
+                    {x}
+                  </button>
+                ))}
+              </div>
+            </label>
             <label>
               <span className="secondary">Side</span>
               <div className="seg">
@@ -118,7 +130,7 @@ export default function ReplayPage() {
               <div className="legend" style={{ marginTop: 12 }}>
                 <span>
                   <i className="l-fair" />
-                  SOL mark price, hourly range
+                  {asset} mark price, hourly range
                 </span>
                 <span>
                   <i className="l-strike" />

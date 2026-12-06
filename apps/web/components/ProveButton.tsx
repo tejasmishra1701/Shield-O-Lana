@@ -33,7 +33,7 @@ export function ProveButton({ market, onResult }: { market: string; onResult: (r
       setPhase("sending");
       const sig = await w.signAndSendAll(r.txs);
       const at = new Date(r.publishTime * 1000).toLocaleTimeString();
-      onResult({ ok: true, text: `Touch proven by your wallet: Pyth priced SOL at ${usd(r.price)} at ${at}, through the ${usd(r.strike)} strike.`, sig });
+      onResult({ ok: true, text: `Touch proven by your wallet: Pyth priced it at ${usd(r.price)} at ${at}, through the ${usd(r.strike)} strike.`, sig });
     } catch (e: any) {
       onResult({ ok: false, text: /insufficient|0x1|lamports/i.test(e.message) ? "This wallet needs a little SOL for the proof. Use the faucet, then try again" : e.message });
     } finally {

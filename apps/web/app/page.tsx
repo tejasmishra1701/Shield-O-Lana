@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
-import { Side, estimateLiquidation } from "@shield/sdk";
+import { ASSETS, Asset, Side, estimateLiquidation } from "@shield/sdk";
 import { ManualPosition, loadPositions, savePositions } from "@/lib/positions";
 import { api } from "@/lib/wallet";
 import { PhoenixPanel } from "@/components/PhoenixPanel";
@@ -9,13 +9,14 @@ import { usd } from "@/lib/format";
 import { ShieldSheet } from "@/components/ShieldSheet";
 import { PositionRow } from "@/components/PositionRow";
 import { Hero } from "@/components/Hero";
-import { positionFromQuery } from "@/lib/share";
+import { assetFromQuery, positionFromQuery } from "@/lib/share";
 
 const DEMO = process.env.NEXT_PUBLIC_ENABLE_DEMO === "true";
 
 export default function Positions() {
   const [positions, setPositions] = useState<ManualPosition[]>([]);
-  const [spot, setSpot] = useState<number | null>(null);
+  const [spots, setSpots] = useState<Partial<Record<Asset, number>> | null>(null);
+  const spot = spots?.SOL ?? null;
   const [open, setOpen] = useState<ManualPosition | null>(null);
 
   const [loaded, setLoaded] = useState(false);
@@ -23,17 +24,20 @@ export default function Positions() {
   useEffect(() => (setPositions(loadPositions()), setLoaded(true)), []);
   // A share link (/?side=long&liq=58.2) opens the shield sheet for that position once the price is known.
   useEffect(() => {
-    if (spot == null || shared) return;
-    const p = positionFromQuery(new URLSearchParams(window.location.search), spot);
+    if (spots == null || shared) return;
+    const q = new URLSearchParams(window.location.search);
+    const linkSpot = spots[assetFromQuery(q)];
+    if (linkSpot == null) return;
+    const p = positionFromQuery(q, linkSpot);
     setShared(true);
     if (!p) return;
     setOpen(p);
     window.history.replaceState(null, "", window.location.pathname);
-  }, [spot, shared]);
+  }, [spots, shared]);
   useEffect(() => {
     const load = () =>
-      api<{ spot: number }>("/api/markets")
-        .then((m) => setSpot(m.spot))
+      api<{ spot: number; spots?: Partial<Record<Asset, number>> }>("/api/markets")
+        .then((m) => setSpots({ SOL: m.spot, ...m.spots }))
         .catch(() => undefined);
     void load();
     const t = setInterval(load, 10_000);
@@ -64,7 +68,7 @@ export default function Positions() {
           <div className="head">
             <div>
               <h1>Positions</h1>
-              <p className="sub">Enter a perp position from any venue, then shield it at its liquidation price. The shield pays if SOL touches that price before expiry</p>
+              <p className="sub">Enter a perp position from any venue, then shield it at its liquidation price. The shield pays if the price touches it before expiry</p>
             </div>
             <div className="figure">
               <div className="label">SOL · Pyth</div>
@@ -76,7 +80,7 @@ export default function Positions() {
 
       <div className="stack">
         <PhoenixPanel spot={spot} onShield={setOpen} />
-        <ManualForm spot={spot} onAdd={(p) => update([p, ...positions])} />
+        <ManualForm spots={spots} onAdd={(p) => update([p, ...positions])} />
 
         <section className="card">
           <div className="card-h">
@@ -92,18 +96,20 @@ export default function Positions() {
           ) : (
             <div className="positions">
               {positions.map((p) => (
-                <PositionRow key={p.id} p={p} spot={spot} onShield={() => setOpen(p)} onRemove={() => update(positions.filter((x) => x.id !== p.id))} />
+                <PositionRow key={p.id} p={p} spot={spots?.[p.asset] ?? null} onShield={() => setOpen(p)} onRemove={() => update(positions.filter((x) => x.id !== p.id))} />
               ))}
             </div>
           )}
         </section>
       </div>
-      {open && spot != null && <ShieldSheet position={open} spot={spot} onClose={() => setOpen(null)} />}
+      {open && spots?.[open.asset] != null && <ShieldSheet position={open} spot={spots[open.asset]!} onClose={() => setOpen(null)} />}
     </main>
   );
 }
 
-function ManualForm({ spot, onAdd }: { spot: number | null; onAdd: (p: ManualPosition) => void }) {
+function ManualForm({ spots, onAdd }: { spots: Partial<Record<Asset, number>> | null; onAdd: (p: ManualPosition) => void }) {
+  const [asset, setAsset] = useState<Asset>("SOL");
+  const spot = spots?.[asset] ?? null;
   const [side, setSide] = useState<Side>("long");
   const [entry, setEntry] = useState("");
   const [leverage, setLeverage] = useState("10");
@@ -125,7 +131,7 @@ function ManualForm({ spot, onAdd }: { spot: number | null; onAdd: (p: ManualPos
   function add() {
     onAdd({
       id: crypto.randomUUID(),
-      asset: "SOL",
+      asset,
       side,
       entry: Number(entry),
       leverage: Number(leverage),
@@ -160,8 +166,10 @@ function ManualForm({ spot, onAdd }: { spot: number | null; onAdd: (p: ManualPos
       <div className="fields">
         <label>
           Asset
-          <select disabled value="SOL">
-            <option>SOL</option>
+          <select value={asset} onChange={(e) => (setAsset(e.target.value as Asset), setEntry(""), setLiqEdited(false))}>
+            {ASSETS.map((a) => (
+              <option key={a}>{a}</option>
+            ))}
           </select>
         </label>
         <label>

@@ -1,7 +1,7 @@
 // "Would Shield have paid?" Replays past days of hourly candles: each UTC day a position is opened at
 // the first price, a Day shield is priced with the fair model from the 7 days before, and the day's
 // highs and lows decide whether the strike was touched and the position liquidated.
-import { PM_AMM_FEE } from "./params.js";
+import { PM_AMM_FEE, type Asset } from "./params.js";
 import { estimateLiquidation } from "./liq.js";
 import { sigmaFromCloses, touchProbability } from "./pricing.js";
 import { selectStrike, type Side } from "./select.js";
@@ -31,7 +31,7 @@ const DAY = 86_400;
 const HOUR = 3_600;
 const round6 = (x: number) => Math.round(x * 1e6) / 1e6;
 
-export function replay(candles: Candle[], a: { side: Side; leverage: number; cover: number; days?: number }) {
+export function replay(candles: Candle[], a: { side: Side; leverage: number; cover: number; days?: number; asset?: Asset }) {
   const cs = [...candles].sort((x, y) => x.time - y.time);
   const out: ReplayDay[] = [];
   if (cs.length) {
@@ -65,7 +65,7 @@ export function replay(candles: Candle[], a: { side: Side; leverage: number; cov
   };
 }
 
-function oneDay(start: number, day: Candle[], history: number[], a: { side: Side; leverage: number; cover: number }): ReplayDay {
+function oneDay(start: number, day: Candle[], history: number[], a: { side: Side; leverage: number; cover: number; asset?: Asset }): ReplayDay {
   const long = a.side === "long";
   const spot = day[0].open;
   const liq = estimateLiquidation(a.side, spot, a.leverage);
@@ -74,7 +74,7 @@ function oneDay(start: number, day: Candle[], history: number[], a: { side: Side
   const high = Math.max(...day.map((c) => c.high));
   const close = day[day.length - 1].close;
   const base = { start, spot, liq, sigma, low, high, close };
-  const k = selectStrike({ asset: "SOL", side: a.side, liq, spot });
+  const k = selectStrike({ asset: a.asset ?? "SOL", side: a.side, liq, spot });
   if (!k.ok) return { ...base, strike: NaN, premium: 0, touched: false, touchTime: null, liquidated: false, wick: false, payout: 0, skipped: "too_close" };
   const hit = day.find((c) => (long ? c.low <= k.strike : c.high >= k.strike));
   const liquidated = long ? low <= liq : high >= liq;

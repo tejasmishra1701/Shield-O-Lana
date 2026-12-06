@@ -1,7 +1,7 @@
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { PublicKey } from "@solana/web3.js";
-import { Direction, Side, TOUCH_GRACE, Window } from "@shield/sdk";
+import { ASSETS, Asset, Direction, Side, TOUCH_GRACE, Window } from "@shield/sdk";
 import { Keeper } from "./keeper.js";
 import { env } from "./env.js";
 import { fetchPositions } from "./phoenix.js";
@@ -52,7 +52,17 @@ app.get("/health", async (c) =>
 );
 
 app.get("/markets", async (c) => {
-  const [markets, spot, sigma] = await Promise.all([keeper.listMarkets(), keeper.latest(), keeper.sigmaAnnual()]);
+  const markets = await keeper.listMarkets();
+  const all = await keeper.spotsNow();
+  const spots = {} as Record<Asset, number>;
+  const sigmas = {} as Record<Asset, number>;
+  await Promise.all(
+    ASSETS.map(async (a) => {
+      spots[a] = all[a].price;
+      sigmas[a] = await keeper.sigmaAnnual(a);
+    }),
+  );
+  const publishTime = all.SOL.publishTime;
   const rows = await Promise.all(
     markets.map(async (m) => {
       const live = m.status === "Open" || m.status === "Touched";
@@ -60,15 +70,15 @@ app.get("/markets", async (c) => {
       return {
         ...m,
         poolPrice: pool?.price ?? null,
-        fairPrice: m.status === "Open" ? keeper.fairPrice(spot.price, m.strike, sigma, m.expiryTs) : m.status === "Touched" ? 1 : null,
+        fairPrice: m.status === "Open" ? keeper.fairPrice(spots[m.asset], m.strike, sigmas[m.asset], m.expiryTs) : m.status === "Touched" ? 1 : null,
         reserveYes: pool ? pool.reserveYes / 1e6 : null,
         reserveNo: pool ? pool.reserveNo / 1e6 : null,
         tradable: live && pool != null && pool.lEff > 0 && m.expiryTs > Date.now() / 1000 + 20,
       };
     }),
   );
-  rows.sort((a, b) => a.expiryTs - b.expiryTs || a.strike - b.strike);
-  return c.json(json({ spot: spot.price, publishTime: spot.publishTime, sigma, markets: rows }));
+  rows.sort((a, b) => ASSETS.indexOf(a.asset) - ASSETS.indexOf(b.asset) || a.expiryTs - b.expiryTs || a.strike - b.strike);
+  return c.json(json({ spot: spots.SOL, publishTime, sigma: sigmas.SOL, spots, sigmas, markets: rows }));
 });
 
 app.get("/quote", async (c) => {
@@ -146,7 +156,7 @@ app.get("/replay", async (c) => {
   if (!(leverage >= 2 && leverage <= 100)) return c.json({ error: "leverage must be between 2 and 100" }, 400);
   if (!(cover > 0 && cover <= 1_000_000)) return c.json({ error: "cover must be positive" }, 400);
   try {
-    return c.json(json(await keeper.replay({ side, leverage, cover })));
+    return c.json(json(await keeper.replay({ side, leverage, cover, asset: ASSETS.includes(c.req.query("asset") as Asset) ? (c.req.query("asset") as Asset) : "SOL" })));
   } catch (e: any) {
     return c.json({ error: String(e?.message ?? e).slice(0, 200) }, 502);
   }
@@ -181,12 +191,14 @@ app.post("/markets/ensure", async (c) => {
   if (!["below", "above"].includes(direction) || !(strike > 0)) return c.json({ error: "direction below|above and a positive strike are required" }, 400);
   const window = keeper.validExpiry(expiryTs);
   if (!window) return c.json({ error: "expiry is not a current Day, Week or Demo boundary" }, 400);
-  const step = keeper.stepFor(window);
+  const asset = (b.asset ?? "SOL") as Asset;
+  if (!ASSETS.includes(asset)) return c.json({ error: "asset must be SOL, BTC or ETH" }, 400);
+  const step = keeper.stepFor(window, asset);
   if (Math.abs(Math.round(strike / step) * step - strike) > 1e-9) return c.json({ error: `strike must be a multiple of ${step}` }, 400);
   try {
     hits.push(Date.now());
     ensureHits.set(ip, hits);
-    return c.json(await keeper.ensure({ direction, strike, expiryTs, window, tag: "ensure" }));
+    return c.json(await keeper.ensure({ asset, direction, strike, expiryTs, window, tag: "ensure" }));
   } catch (e: any) {
     return c.json({ error: e.message }, 400);
   }
@@ -232,9 +244,10 @@ app.post("/faucet", async (c) => {
 // ---------- start ----------
 
 async function main() {
-  await keeper.chain.ensureSetup(TOUCH_GRACE);
+  if (env.jobsEnabled()) await keeper.chain.ensureSetup(TOUCH_GRACE);
   serve({ fetch: app.fetch, port: env.port() });
   console.log(`keeper ${keeper.chain.keeper.publicKey.toBase58()} listening on :${env.port()} (demo ${env.demoEnabled() ? "on" : "off"})`);
+  if (!env.jobsEnabled()) return console.log("jobs are off (KEEPER_JOBS=off): API only");
   every("watcher", 1_000, () => keeper.watchTick());
   every("resolver", 60_000, () => keeper.resolverJob());
   every("ladder", 15 * 60_000, () => keeper.ladderJob());

@@ -2,6 +2,8 @@
 // of these values; change it there first, then here.
 
 export type Asset = "SOL" | "ETH" | "BTC";
+/** Every asset Shield lists, SOL first (the default). */
+export const ASSETS: readonly Asset[] = ["SOL", "BTC", "ETH"];
 
 /** Strike grid step in USD. */
 export const STRIKE_STEP: Record<Asset, number> = { SOL: 0.5, ETH: 10, BTC: 250 };
@@ -44,6 +46,9 @@ export const DEMO_EXPIRY_SECS = 600;
 /** Strikes pre-created per expiry, as signed fractions of spot. */
 export const CORE_LADDER_DAY = { below: [-0.03, -0.05, -0.08, -0.1], above: [0.03, 0.05, 0.1] } as const;
 export const CORE_LADDER_WEEK = { below: [-0.1, -0.15, -0.2], above: [] as number[] } as const;
+/** BTC and ETH start with a shorter ladder; any other strike is created on demand from a quote. */
+export const MINOR_LADDER_DAY = { below: [-0.03, -0.05], above: [0.03] } as const;
+export const MINOR_LADDER_WEEK = { below: [-0.05, -0.1], above: [] } as const;
 
 /** Pyth price feed ids (hex, no 0x). SOL confirmed in spike S3. */
 export const PYTH_FEED_ID: Record<Asset, string> = {

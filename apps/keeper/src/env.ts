@@ -35,6 +35,8 @@ export const env = {
   pythApiKey: () => process.env.PYTH_API_KEY,
   phoenixApiUrl: () => need("PHOENIX_API_URL"),
   demoEnabled: () => process.env.ENABLE_DEMO_EXPIRY === "true",
+  /** KEEPER_JOBS=off serves the API only: for a local keeper beside the hosted one, so the two never race on-chain. */
+  jobsEnabled: () => process.env.KEEPER_JOBS !== "off",
   port: () => Number(process.env.PORT ?? 8787),
 };
 

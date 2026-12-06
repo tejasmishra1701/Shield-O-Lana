@@ -1,8 +1,11 @@
 // Keeper jobs (SPEC Section 7): ladder, watcher, resolver, plus the quote/ensure logic behind the API.
 import {
+  ASSETS,
   Asset,
   CORE_LADDER_DAY,
   CORE_LADDER_WEEK,
+  MINOR_LADDER_DAY,
+  MINOR_LADDER_WEEK,
   DEMO_STRIKE_STEP,
   Direction,
   REBALANCE_BUDGET,
@@ -61,8 +64,8 @@ export class Keeper {
   readonly heartbeats: Record<string, { at: number; ok: boolean; note?: string }> = {};
   private markets: BarrierView[] = [];
   private marketsAt = 0;
-  private sigma = { value: FALLBACK_SIGMA, at: 0, source: "fallback" };
-  private spot: LatestPrice | null = null;
+  private sigmas = new Map<Asset, { value: number; at: number; source: string }>();
+  private spots = new Map<Asset, LatestPrice>();
   private inFlight = new Set<string>();
   private failures = new Map<string, number>();
   private creating: Promise<unknown> = Promise.resolve();
@@ -82,36 +85,52 @@ export class Keeper {
     return this.markets;
   }
 
-  async latest(maxAgeMs = 3_000): Promise<LatestPrice> {
-    if (!this.spot || Date.now() - this.spot.publishTime * 1000 > maxAgeMs) this.spot = await this.chain.latestPrice();
-    return this.spot;
+  async latest(asset: Asset = "SOL", maxAgeMs = 3_000): Promise<LatestPrice> {
+    let p = this.spots.get(asset);
+    if (!p || Date.now() - p.publishTime * 1000 > maxAgeMs) {
+      p = await this.chain.latestPrice(asset);
+      this.spots.set(asset, p);
+    }
+    return p;
+  }
+
+  private tick: { at: number; all: Record<Asset, { price: number; publishTime: number }> } | null = null;
+  /** Every asset's latest price from one Hermes request; the watcher refreshes it each second. */
+  async spotsNow(maxAgeMs = 5_000) {
+    if (!this.tick || Date.now() - this.tick.at > maxAgeMs) this.tick = { at: Date.now(), all: await this.chain.latestAll() };
+    return this.tick.all;
+  }
+
+  private phoenix() {
+    const { createPhoenixClient } = require("@ellipsis-labs/rise");
+    return createPhoenixClient({ apiUrl: env.phoenixApiUrl(), rpcUrl: env.mainnetRpc(), exchangeMetadata: { stream: false } });
   }
 
   /** Realised 1h vol over 7 days from Phoenix candles (mainnet, read-only), cached 30 min. */
-  async sigmaAnnual(): Promise<number> {
-    if (Date.now() - this.sigma.at < 30 * 60_000) return this.sigma.value;
+  async sigmaAnnual(asset: Asset = "SOL"): Promise<number> {
+    const cached = this.sigmas.get(asset);
+    if (cached && Date.now() - cached.at < 30 * 60_000) return cached.value;
+    let next: { value: number; at: number; source: string };
     try {
-      const { createPhoenixClient } = require("@ellipsis-labs/rise");
-      const c = createPhoenixClient({ apiUrl: env.phoenixApiUrl(), rpcUrl: env.mainnetRpc(), exchangeMetadata: { stream: false } });
       const to = Date.now();
-      const r = await c.api.candles().getCandlesV2("SOL", { timeframe: "1h", from: to - 7 * 86_400_000, to, limit: 200 });
+      const r = await this.phoenix().api.candles().getCandlesV2(asset, { timeframe: "1h", from: to - 7 * 86_400_000, to, limit: 200 });
       const closes = (r.bars ?? []).map((b: any) => Number(b.close));
       if (closes.length < 24) throw new Error(`only ${closes.length} candles`);
-      this.sigma = { value: sigmaFromCloses(closes, 3600), at: Date.now(), source: `phoenix ${closes.length}x1h` };
+      next = { value: sigmaFromCloses(closes, 3600), at: Date.now(), source: `phoenix ${closes.length}x1h` };
     } catch (e: any) {
-      this.sigma = { value: FALLBACK_SIGMA, at: Date.now() - 25 * 60_000, source: `fallback (${e.message})` };
+      next = { value: FALLBACK_SIGMA, at: Date.now() - 25 * 60_000, source: `fallback (${e.message})` };
     }
-    return this.sigma.value;
+    this.sigmas.set(asset, next);
+    return next.value;
   }
 
-  private candleCache: { at: number; rows: Candle[] } = { at: 0, rows: [] };
-  /** 15 days of hourly SOL mark-price candles from Phoenix (mainnet, read-only), cached 10 min. */
-  async candles(): Promise<Candle[]> {
-    if (Date.now() - this.candleCache.at < 10 * 60_000) return this.candleCache.rows;
-    const { createPhoenixClient } = require("@ellipsis-labs/rise");
-    const c = createPhoenixClient({ apiUrl: env.phoenixApiUrl(), rpcUrl: env.mainnetRpc(), exchangeMetadata: { stream: false } });
+  private candleCache = new Map<Asset, { at: number; rows: Candle[] }>();
+  /** 15 days of hourly mark-price candles from Phoenix (mainnet, read-only), cached 10 min. */
+  async candles(asset: Asset = "SOL"): Promise<Candle[]> {
+    const cached = this.candleCache.get(asset);
+    if (cached && Date.now() - cached.at < 10 * 60_000) return cached.rows;
     const to = Date.now();
-    const r = await c.api.candles().getCandlesV2("SOL", { timeframe: "1h", from: to - 15 * 86_400_000, to, limit: 400 });
+    const r = await this.phoenix().api.candles().getCandlesV2(asset, { timeframe: "1h", from: to - 15 * 86_400_000, to, limit: 400 });
     const rows: Candle[] = (r.bars ?? []).map((b: any) => ({
       time: Math.floor(Number(b.time) / 1000),
       open: Number(b.markOpen ?? b.open),
@@ -120,21 +139,22 @@ export class Keeper {
       close: Number(b.markClose ?? b.close),
     }));
     if (rows.length < 48) throw new Error(`only ${rows.length} candles`);
-    this.candleCache = { at: Date.now(), rows };
+    this.candleCache.set(asset, { at: Date.now(), rows });
     return rows;
   }
 
   /** "Would Shield have paid?": the last 7 complete UTC days for a position opened at each day's first price. */
-  async replay(a: { side: Side; leverage: number; cover: number }) {
-    const candles = await this.candles();
+  async replay(a: { side: Side; leverage: number; cover: number; asset?: Asset }) {
+    const asset = a.asset ?? "SOL";
+    const candles = await this.candles(asset);
     const r = replay(candles, { ...a, days: 7 });
     const from = r.days.length ? r.days[0].start : 0;
     const to = r.days.length ? r.days[r.days.length - 1].start + 86_400 : 0;
-    return { ...a, source: "Phoenix SOL mark price, 1h candles", ...r, candles: candles.filter((c) => c.time >= from && c.time < to) };
+    return { ...a, asset, source: `Phoenix ${asset} mark price, 1h candles`, ...r, candles: candles.filter((c) => c.time >= from && c.time < to) };
   }
 
   sigmaInfo() {
-    return { ...this.sigma };
+    return { ...(this.sigmas.get("SOL") ?? { value: FALLBACK_SIGMA, at: 0, source: "fallback" }), byAsset: Object.fromEntries(this.sigmas) };
   }
 
   fairPrice(spot: number, strike: number, sigma: number, expiryTs: number) {
@@ -160,29 +180,30 @@ export class Keeper {
   // ---------- market creation ----------
 
   /** Creates and seeds a market unless it exists. Serialised so two callers never race on SOL/mUSDC. */
-  async ensure(a: { direction: Direction; strike: number; expiryTs: number; window: Window; tag: string }) {
+  async ensure(a: { asset?: Asset; direction: Direction; strike: number; expiryTs: number; window: Window; tag: string }) {
     const run = this.creating.then(() => this.ensureNow(a));
     this.creating = run.catch(() => undefined);
     return run;
   }
 
-  private async ensureNow(a: { direction: Direction; strike: number; expiryTs: number; window: Window; tag: string }) {
+  private async ensureNow(a: { asset?: Asset; direction: Direction; strike: number; expiryTs: number; window: Window; tag: string }) {
+    const asset = a.asset ?? "SOL";
     const strikeE8 = toE8(a.strike);
-    const barrier = this.chain.barrierFor(a.direction, strikeE8, a.expiryTs);
+    const barrier = this.chain.barrierFor(a.direction, strikeE8, a.expiryTs, asset);
     const pmMarket = this.chain.pmMarketFor(barrier);
     if (await this.chain.conn.getAccountInfo(barrier)) return { created: false, barrier: barrier.toBase58(), pmMarket: pmMarket.toBase58() };
     const bal = await this.chain.balances();
     if (bal.musdc < SEED_USDC + 1) throw new Error(`treasury has ${bal.musdc} mUSDC, needs ${SEED_USDC} to seed`);
     if (bal.authoritySol < 0.05) await this.chain.ensureSetup(TOUCH_GRACE);
-    const spot = (await this.latest()).price;
+    const spot = (await this.latest(asset)).price;
     if (a.direction === "below" ? a.strike >= spot : a.strike <= spot) throw new Error(`strike ${a.strike} is not on the far side of spot ${spot}`);
-    const p = this.fairPrice(spot, a.strike, await this.sigmaAnnual(), a.expiryTs);
+    const p = this.fairPrice(spot, a.strike, await this.sigmaAnnual(asset), a.expiryTs);
     const d = new Date(a.expiryTs * 1000);
     const date = `${String(d.getUTCMonth() + 1).padStart(2, "0")}${String(d.getUTCDate()).padStart(2, "0")}`;
-    const name = `SOL${a.direction === "below" ? "<" : ">"}${a.strike} ${a.window === "demo" ? "demo " + d.toISOString().slice(11, 16) : a.window[0].toUpperCase() + date}`;
+    const name = `${asset}${a.direction === "below" ? "<" : ">"}${a.strike} ${a.window === "demo" ? "demo " + d.toISOString().slice(11, 16) : a.window[0].toUpperCase() + date}`;
     // Demo only: seed at no more than 50% so the pool holds enough YES for a useful cover (SPIKES Decisions).
     const bps = a.window === "demo" ? Math.min(initPriceBps(p), DEMO_MAX_INIT_BPS) : initPriceBps(p);
-    const r = await this.chain.createAndSeed({ direction: a.direction, strikeE8, expiryTs: a.expiryTs, initialPriceBps: bps, name, seedUsdc: SEED_USDC });
+    const r = await this.chain.createAndSeed({ direction: a.direction, strikeE8, expiryTs: a.expiryTs, initialPriceBps: bps, name, seedUsdc: SEED_USDC, asset });
     this.marketsAt = 0;
     log(a.tag, `created ${name} fair=${(p * 100).toFixed(2)}% barrier=${r.barrier.toBase58()} tx=${r.sig}`);
     return { created: true, barrier: r.barrier.toBase58(), pmMarket: r.pmMarket.toBase58(), sig: r.sig };
@@ -192,45 +213,51 @@ export class Keeper {
 
   /** Every 15 min: the core ladder exists for the current Day and Week expiries. */
   async ladderJob() {
-    const spot = (await this.latest()).price;
     const markets = await this.listMarkets(0);
     let created = 0;
-    for (const [window, ladder] of [
-      ["day", CORE_LADDER_DAY],
-      ["week", CORE_LADDER_WEEK],
-    ] as const) {
-      const expiryTs = this.expiryFor(window);
-      const sameExpiry = markets.filter((m) => m.expiryTs === expiryTs);
-      for (const t of missingLadderPoints(sameExpiry, ladderStrikes("SOL", spot, [...ladder.below, ...ladder.above]))) {
-        try {
-          const r = await this.ensure({ ...t, expiryTs, window, tag: "ladder" });
-          if (r.created) created++;
-        } catch (e: any) {
-          log("ladder", `skip ${t.direction} ${t.strike} ${window}: ${e.message}`);
+    const notes: string[] = [];
+    for (const asset of ASSETS) {
+      const spot = (await this.latest(asset)).price;
+      notes.push(`${asset} ${spot}`);
+      const ladders = asset === "SOL" ? ([["day", CORE_LADDER_DAY], ["week", CORE_LADDER_WEEK]] as const) : ([["day", MINOR_LADDER_DAY], ["week", MINOR_LADDER_WEEK]] as const);
+      for (const [window, ladder] of ladders) {
+        const expiryTs = this.expiryFor(window);
+        const sameExpiry = markets.filter((m) => m.asset === asset && m.expiryTs === expiryTs);
+        for (const t of missingLadderPoints(sameExpiry, ladderStrikes(asset, spot, [...ladder.below, ...ladder.above]))) {
+          try {
+            const r = await this.ensure({ ...t, asset, expiryTs, window, tag: "ladder" });
+            if (r.created) created++;
+          } catch (e: any) {
+            log("ladder", `skip ${asset} ${t.direction} ${t.strike} ${window}: ${e.message}`);
+          }
         }
       }
     }
-    this.beat("ladder", true, `spot ${spot} created ${created}`);
+    this.beat("ladder", true, `spot ${notes.join(", ")}; created ${created}`);
   }
 
   /** Every second: touch any Open market the latest signed price crosses. */
   async watchTick() {
-    const p = await this.latest(0);
+    const all = await this.spotsNow(0);
     const markets = await this.listMarkets(10_000);
     for (const m of markets) {
-      if (m.status !== "Open" || this.inFlight.has(m.address)) continue;
+      const p = all[m.asset];
+      if (!p || m.status !== "Open" || this.inFlight.has(m.address)) continue;
       if ((this.proofHold.get(m.address) ?? 0) > now()) continue;
       if (p.publishTime < m.openTs || p.publishTime > m.expiryTs) continue;
-      const crosses = m.direction === "below" ? p.price <= m.strike : p.price >= m.strike;
-      if (!crosses) continue;
+      if (!crosses(m.direction, m.strike, p.price)) continue;
       if ((this.failures.get(m.address) ?? 0) >= 3) continue;
       this.inFlight.add(m.address);
+      // The tick's update covers every feed; the touch posts this asset's own update for the same moment.
       this.chain
-        .touch(m.address, p.data)
-        .then((sig) => {
-          m.status = "Touched";
-          log("watcher", `touched ${m.direction} ${m.strike} at ${p.price} (publish ${p.publishTime}) tx=${sig}`);
-          this.marketsAt = 0;
+        .priceAt(p.publishTime, m.asset)
+        .then((signed) => {
+          if (signed.publishTime < m.openTs || signed.publishTime > m.expiryTs || !crosses(m.direction, m.strike, signed.price)) throw new Error(`signed price ${signed.price} no longer crosses`);
+          return this.chain.touch(m.address, signed.data, m.asset).then((sig) => {
+            m.status = "Touched";
+            log("watcher", `touched ${m.asset} ${m.direction} ${m.strike} at ${signed.price} (publish ${signed.publishTime}) tx=${sig}`);
+            this.marketsAt = 0;
+          });
         })
         .catch((e) => {
           this.failures.set(m.address, (this.failures.get(m.address) ?? 0) + 1);
@@ -238,15 +265,14 @@ export class Keeper {
         })
         .finally(() => this.inFlight.delete(m.address));
     }
-    this.beat("watcher", true, `price ${p.price} @ ${p.publishTime}`);
+    const sol = all.SOL;
+    this.beat("watcher", true, `price ${sol?.price} @ ${sol?.publishTime}`);
   }
 
   // ---------- late proofs ----------
 
-  private async bars(timeframe: "1m" | "1h", from: number, to: number): Promise<Bar[]> {
-    const { createPhoenixClient } = require("@ellipsis-labs/rise");
-    const c = createPhoenixClient({ apiUrl: env.phoenixApiUrl(), rpcUrl: env.mainnetRpc(), exchangeMetadata: { stream: false } });
-    const r = await c.api.candles().getCandlesV2("SOL", { timeframe, from: from * 1000, to: to * 1000, limit: 2000 });
+  private async bars(asset: Asset, timeframe: "1m" | "1h", from: number, to: number): Promise<Bar[]> {
+    const r = await this.phoenix().api.candles().getCandlesV2(asset, { timeframe, from: from * 1000, to: to * 1000, limit: 2000 });
     // Lows and highs of both the traded and the mark price: either may be nearer the oracle.
     return (r.bars ?? []).map((b: any) => ({
       time: Math.floor(Number(b.time) / 1000),
@@ -256,21 +282,22 @@ export class Keeper {
   }
 
   /** A signed Pyth price inside the market's window that reaches its strike, if one can be found. */
-  async findProof(m: Pick<BarrierView, "direction" | "strike" | "openTs" | "expiryTs">) {
+  async findProof(m: Pick<BarrierView, "direction" | "strike" | "openTs" | "expiryTs"> & { asset?: Asset }) {
+    const asset = m.asset ?? "SOL";
     const from = m.openTs;
     const to = Math.min(now(), m.expiryTs);
     const ok = (p: LatestPrice) => p.publishTime >= from && p.publishTime <= m.expiryTs && crosses(m.direction, m.strike, p.price);
-    const latest = await this.latest(0);
+    const latest = await this.latest(asset, 0);
     if (ok(latest)) return { found: true as const, price: latest.price, publishTime: latest.publishTime, data: latest.data, probes: 0 };
 
     // Narrow down with candles: hours first when the window is long, then minutes.
     let spans: [number, number][] = [[from, to]];
     if (to - from > 20 * 3600) {
-      const hours = candidateBars(await this.bars("1h", from, to), m.direction, m.strike, { from, to, period: 3600, tolerance: PROOF_TOLERANCE, max: 3 });
+      const hours = candidateBars(await this.bars(asset, "1h", from, to), m.direction, m.strike, { from, to, period: 3600, tolerance: PROOF_TOLERANCE, max: 3 });
       spans = hours.map((h) => [Math.max(from, h), Math.min(to, h + 3600)]);
     }
     const minutes: Bar[] = [];
-    for (const [a, b] of spans) minutes.push(...(await this.bars("1m", a, b)));
+    for (const [a, b] of spans) minutes.push(...(await this.bars(asset, "1m", a, b)));
     const picks = candidateBars(minutes, m.direction, m.strike, { from, to, period: 60, tolerance: PROOF_TOLERANCE, max: 6 });
 
     // Probe Hermes one timestamp at a time, deepest minute first: the free key is rate limited and the watcher shares it.
@@ -279,7 +306,7 @@ export class Keeper {
     let misses = 0;
     let closest: number | null = null;
     for (const t of times) {
-      const p = await this.chain.priceAt(t).catch(() => null);
+      const p = await this.chain.priceAt(t, asset).catch(() => null);
       probes++;
       await sleep(300);
       if (!p) {
@@ -308,7 +335,7 @@ export class Keeper {
         if (first) this.proofHold.delete(m.address);
         return { found: false as const, reason: "no_price", strike: m.strike, probes: r.probes, closest: r.closest };
       }
-      const txs = await this.chain.touchTxsFor(new PublicKey(owner), m.address, r.data);
+      const txs = await this.chain.touchTxsFor(new PublicKey(owner), m.address, r.data, m.asset);
       if (first) this.proofHold.set(m.address, now() + PROOF_HOLD_SECS);
       return { found: true as const, strike: m.strike, direction: m.direction, price: r.price, publishTime: r.publishTime, txs };
     } catch (e) {
@@ -330,7 +357,7 @@ export class Keeper {
           log("backfill", `${m.direction} ${m.strike}: no touch found (${r.probes} probes, closest ${r.closest ?? "n/a"})`);
           continue;
         }
-        const sig = await this.chain.touch(m.address, r.data);
+        const sig = await this.chain.touch(m.address, r.data, m.asset);
         m.status = "Touched";
         log("backfill", `touched ${m.direction} ${m.strike} at ${r.price} (publish ${r.publishTime}) tx=${sig}`);
       } catch (e: any) {
@@ -370,7 +397,7 @@ export class Keeper {
    */
   async rebalancerJob() {
     const t = now();
-    const [markets, spot, sigma, bal] = await Promise.all([this.listMarkets(), this.latest(), this.sigmaAnnual(), this.chain.balances()]);
+    const [markets, bal] = await Promise.all([this.listMarkets(), this.chain.balances()]);
     let room = bal.musdc - REBALANCE_TREASURY_FLOOR;
     let trades = 0;
     let spent = 0;
@@ -380,7 +407,7 @@ export class Keeper {
       if (budget <= 0) continue;
       const pool = await this.chain.pool(m.pmMarket, t + QUOTE_LEAD_SECS);
       if (!pool || !(pool.lEff > 0)) continue;
-      const fair = this.fairPrice(spot.price, m.strike, sigma, m.expiryTs);
+      const fair = this.fairPrice((await this.latest(m.asset, 30_000)).price, m.strike, await this.sigmaAnnual(m.asset), m.expiryTs);
       const clip = rebalanceClip({ pool, poolPrice: pool.price, fair, budget: Math.floor(budget * 1e6) });
       if (!clip) continue;
       const out = Math.floor(this.chain.buyOutput(pool, clip.usdc - swapFee(clip.usdc), clip.side));
@@ -394,7 +421,7 @@ export class Keeper {
         room -= usdc;
         spent += usdc;
         trades++;
-        log("rebalancer", `${m.direction} ${m.strike}: pool ${(pool.price * 100).toFixed(1)}% fair ${(fair * 100).toFixed(1)}%, bought ${clip.side.toUpperCase()} for ${usdc.toFixed(2)} tx=${sig}`);
+        log("rebalancer", `${m.asset} ${m.direction} ${m.strike}: pool ${(pool.price * 100).toFixed(1)}% fair ${(fair * 100).toFixed(1)}%, bought ${clip.side.toUpperCase()} for ${usdc.toFixed(2)} tx=${sig}`);
       } catch (e: any) {
         log("rebalancer", `swap failed ${m.direction} ${m.strike}: ${String(e.message ?? e).slice(0, 200)}`);
       }
@@ -405,19 +432,20 @@ export class Keeper {
   // ---------- quote ----------
 
   async quote(q: { asset: Asset; side: Side; liq: number; cover: number; window: Window; expiry?: number }) {
-    if (q.asset !== "SOL") throw new Error("only SOL is supported");
-    const spotP = await this.latest();
+    if (!ASSETS.includes(q.asset)) throw new Error("asset must be SOL, BTC or ETH");
+    const spotP = await this.latest(q.asset);
     const spot = spotP.price;
     const pick = selectStrike({ asset: q.asset, side: q.side, liq: q.liq, spot, window: q.window });
     if (!pick.ok) return { ok: false as const, reason: pick.reason, spot };
     const expiry = q.expiry ?? this.expiryFor(q.window);
     if (q.expiry !== undefined && this.validExpiry(q.expiry) !== q.window) throw new Error("expiry is not on the grid for this window");
-    const sigma = await this.sigmaAnnual();
+    const sigma = await this.sigmaAnnual(q.asset);
     const fairPrice = this.fairPrice(spot, pick.strike, sigma, expiry);
-    const barrier = this.chain.barrierFor(pick.direction, toE8(pick.strike), expiry);
+    const barrier = this.chain.barrierFor(pick.direction, toE8(pick.strike), expiry, q.asset);
     const pmMarket = this.chain.pmMarketFor(barrier);
     const base = {
       ok: true as const,
+      asset: q.asset,
       spot,
       sigma,
       strike: pick.strike,
@@ -485,7 +513,7 @@ export class Keeper {
     };
   }
 
-  stepFor(window: Window) {
-    return window === "demo" ? DEMO_STRIKE_STEP.SOL : STRIKE_STEP.SOL;
+  stepFor(window: Window, asset: Asset = "SOL") {
+    return window === "demo" ? DEMO_STRIKE_STEP[asset] : STRIKE_STEP[asset];
   }
 }

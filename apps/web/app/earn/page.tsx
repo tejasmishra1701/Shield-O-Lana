@@ -7,6 +7,7 @@ import { countdown, explorerTx, localTime, pct, usd, usdc } from "@/lib/format";
 type Position = { deposited: number; share: number; yes: number; no: number; value: number; ifTouch: number; ifNoTouch: number };
 type Pool = {
   market: string;
+  asset?: string;
   pmMarket: string;
   direction: "below" | "above";
   strike: number;
@@ -62,7 +63,7 @@ export default function Earn() {
       const pair = await api<{ tx: string | null }>("/api/tx/lp", { method: "POST", body: JSON.stringify({ ...body, action: "redeem" }) });
       if (pair.tx) sig = await w.signAndSend(pair.tx);
       await Promise.all([w.refresh(), load()]);
-      setMsg({ ok: true, text: `Withdrawn from the ${usd(p.strike)} pool. Any unmatched YES or NO is under Your trades on the Markets page`, sig });
+      setMsg({ ok: true, text: `Withdrawn from the ${p.asset ?? "SOL"} ${usd(p.strike)} pool. Any unmatched YES or NO is under Your trades on the Markets page`, sig });
     } catch (e: any) {
       setMsg({ ok: false, text: e.message });
     } finally {
@@ -72,7 +73,7 @@ export default function Earn() {
 
   const mine = data?.pools.filter((p) => p.position) ?? [];
   const open = data?.pools.filter((p) => p.open) ?? [];
-  const groups = [...new Set(open.map((p) => p.expiryTs))].sort((a, b) => a - b);
+  const groups = [...new Set(open.map((p) => `${p.asset ?? "SOL"}:${p.expiryTs}`))];
   const total = mine.reduce((s, p) => s + p.position!.value, 0);
   const deposited = mine.reduce((s, p) => s + p.position!.deposited, 0);
 
@@ -81,7 +82,7 @@ export default function Earn() {
       <div className="head">
         <div>
           <h1>Earn</h1>
-          <p className="sub">Add USDC to a pool and you underwrite its shields. You keep the premiums if SOL stays away from the strike, and pay the cover if it touches</p>
+          <p className="sub">Add USDC to a pool and you underwrite its shields. You keep the premiums if the price stays away from the strike, and pay the cover if it touches</p>
         </div>
         {data && (
           <div className="figure">
@@ -170,11 +171,14 @@ export default function Earn() {
               <p className="muted">No pool is open for deposits right now. New pools open with each day&apos;s ladder</p>
             </section>
           )}
-          {groups.map((e) => (
-            <section className="card" key={e}>
+          {groups.map((g) => {
+            const [a, ts] = g.split(":");
+            const e = Number(ts);
+            return (
+            <section className="card" key={g}>
               <div className="card-h">
                 <h2>
-                  Pools expiring {localTime(e)}
+                  {a} pools expiring {localTime(e)}
                   <span className="count">{countdown(e, now)} left</span>
                 </h2>
               </div>
@@ -190,7 +194,7 @@ export default function Earn() {
                 </thead>
                 <tbody>
                   {open
-                    .filter((p) => p.expiryTs === e)
+                    .filter((p) => p.expiryTs === e && (p.asset ?? "SOL") === a)
                     .map((p) => (
                       <tr key={p.market}>
                         <td>
@@ -209,7 +213,8 @@ export default function Earn() {
                 </tbody>
               </table>
             </section>
-          ))}
+            );
+          })}
         </div>
       )}
       {target && <DepositSheet pool={target} onClose={() => setTarget(null)} onDone={() => void Promise.all([w.refresh(), load()])} />}
@@ -221,7 +226,9 @@ function Strike({ p }: { p: Pool }) {
   return (
     <span className="dir">
       {p.direction === "below" ? <ArrowDown size={16} strokeWidth={1.5} /> : <ArrowUp size={16} strokeWidth={1.5} />}
-      <span className="mono">{usd(p.strike)}</span>
+      <span className="mono">
+        {p.asset ?? "SOL"} {usd(p.strike)}
+      </span>
       <span className="caption">{p.direction === "below" ? "touch from above" : "touch from below"}</span>
     </span>
   );
@@ -262,7 +269,7 @@ function DepositSheet({ pool, onClose, onDone }: { pool: Pool; onClose: () => vo
           </button>
         </div>
         <div className="promise">
-          Underwrite: SOL {touchWord} {usd(pool.strike)}
+          Underwrite: {pool.asset ?? "SOL"} {touchWord} {usd(pool.strike)}
         </div>
 
         <div className="row" style={{ justifyContent: "space-between", marginTop: 16 }}>
@@ -288,7 +295,7 @@ function DepositSheet({ pool, onClose, onDone }: { pool: Pool; onClose: () => vo
         </div>
         <div className="pays">
           <span className="barrier" />
-          You start level: about <b>{usdc(amount)}</b> comes back whichever way this ends. Each shield the pool sells after that pays you its premium if SOL stays away from <b>{usd(pool.strike)}</b>, and costs you your share of the cover if SOL touches it
+          You start level: about <b>{usdc(amount)}</b> comes back whichever way this ends. Each shield the pool sells after that pays you its premium if {pool.asset ?? "SOL"} stays away from <b>{usd(pool.strike)}</b>, and costs you your share of the cover if it touches
         </div>
 
         {phase.kind === "done" ? (

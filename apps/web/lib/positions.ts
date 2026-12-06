@@ -1,9 +1,9 @@
 "use client";
-import type { Side } from "@shield/sdk";
+import type { Asset, Side } from "@shield/sdk";
 
 export type ManualPosition = {
   id: string;
-  asset: "SOL";
+  asset: Asset;
   side: Side;
   entry: number;
   leverage: number;
@@ -16,7 +16,7 @@ const KEY = "shield.positions.v1";
 
 export function loadPositions(): ManualPosition[] {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    return JSON.parse(localStorage.getItem(KEY) ?? "[]").map((p: ManualPosition) => ({ ...p, asset: p.asset ?? "SOL" }));
   } catch {
     return [];
   }

@@ -6,6 +6,8 @@ import { explorerTx, localTime, pct, usd, usdc } from "@/lib/format";
 
 export type TradeTarget = {
   market: string;
+  /** SOL when omitted. */
+  asset?: string;
   direction: "below" | "above";
   strike: number;
   expiryTs: number;
@@ -64,6 +66,7 @@ export function TradeSheet({ target, onClose, onDone }: { target: TradeTarget; o
     }
   }
 
+  const asset = target.asset ?? "SOL";
   const touchWord = target.direction === "below" ? "falls to" : "rises to";
   const lowBalance = !selling && w.usdc != null && w.usdc < amount;
   const perShare = quote && quote.output > 0 ? (selling ? quote.output / quote.input : quote.input / quote.output) : null;
@@ -78,18 +81,18 @@ export function TradeSheet({ target, onClose, onDone }: { target: TradeTarget; o
           </button>
         </div>
         <div className="promise">
-          {selling ? (sellSide === "YES" ? "Sell this cover" : "Sell NO") : "Trade"}: SOL {touchWord} {usd(target.strike)}
+          {selling ? (sellSide === "YES" ? "Sell this cover" : "Sell NO") : "Trade"}: {asset} {touchWord} {usd(target.strike)}
         </div>
 
         {!selling && (
           <div className="tabs" style={{ marginTop: 16 }}>
             <button className={`tab ${mode === "usdcToNo" ? "on" : ""}`} onClick={() => (setMode("usdcToNo"), setPhase({ kind: "idle" }))}>
               <span className="t">No touch</span>
-              <span className="s">Buy NO. Pays 1 USDC a share if SOL never reaches {usd(target.strike)}</span>
+              <span className="s">Buy NO. Pays 1 USDC a share if {asset} never reaches {usd(target.strike)}</span>
             </button>
             <button className={`tab ${mode === "usdcToYes" ? "on" : ""}`} onClick={() => (setMode("usdcToYes"), setPhase({ kind: "idle" }))}>
               <span className="t">Touch</span>
-              <span className="s">Buy YES. Pays 1 USDC a share if SOL reaches {usd(target.strike)}</span>
+              <span className="s">Buy YES. Pays 1 USDC a share if {asset} reaches {usd(target.strike)}</span>
             </button>
           </div>
         )}
@@ -134,15 +137,15 @@ export function TradeSheet({ target, onClose, onDone }: { target: TradeTarget; o
               <span className="barrier" />
               {selling ? (
                 <>
-                  You get <b>{usd(perShare)}</b> a share now and give up the payout of <b>{usdc(quote.input)}</b> if SOL {sellSide === "YES" ? "touches" : "does not touch"} <b>{usd(target.strike)}</b>
+                  You get <b>{usd(perShare)}</b> a share now and give up the payout of <b>{usdc(quote.input)}</b> if {asset} {sellSide === "YES" ? "touches" : "does not touch"} <b>{usd(target.strike)}</b>
                 </>
               ) : mode === "usdcToNo" ? (
                 <>
-                  Pays <b>{usdc(quote.output)}</b> if SOL does not touch <b>{usd(target.strike)}</b> before expiry. You are selling protection at <b>{usd(perShare)}</b> a share
+                  Pays <b>{usdc(quote.output)}</b> if {asset} does not touch <b>{usd(target.strike)}</b> before expiry. You are selling protection at <b>{usd(perShare)}</b> a share
                 </>
               ) : (
                 <>
-                  Pays <b>{usdc(quote.output)}</b> if SOL touches <b>{usd(target.strike)}</b> before expiry
+                  Pays <b>{usdc(quote.output)}</b> if {asset} touches <b>{usd(target.strike)}</b> before expiry
                 </>
               )}
             </div>

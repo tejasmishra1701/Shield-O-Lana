@@ -9,7 +9,7 @@ export const maxDuration = 60;
 export async function GET(req: NextRequest) {
   try {
     const q = req.nextUrl.searchParams;
-    const qs = new URLSearchParams({ side: q.get("side") ?? "", leverage: q.get("leverage") ?? "", cover: q.get("cover") ?? "100" });
+    const qs = new URLSearchParams({ side: q.get("side") ?? "", leverage: q.get("leverage") ?? "", cover: q.get("cover") ?? "100", asset: q.get("asset") ?? "SOL" });
     const r = await keeper(`/replay?${qs}`);
     return ok(r.body, r.status);
   } catch (e) {

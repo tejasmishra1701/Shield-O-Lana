@@ -71,4 +71,10 @@ describe("replay", () => {
         if (d.liquidated) expect(d.touched).toBe(true);
       }
   });
+
+  it("puts the strike on the asset's own grid", () => {
+    const r = replay(flat(46_000, H + 24), { side: "long", leverage: 10, cover: 50, days: 1, asset: "BTC" });
+    // liq 41,860 * 1.0025 = 41,964.65, up to the 250 grid
+    expect(r.days[0].strike).toBe(42_000);
+  });
 });

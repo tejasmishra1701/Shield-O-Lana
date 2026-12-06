@@ -8,6 +8,7 @@ import { TradeSheet, TradeTarget } from "@/components/TradeSheet";
 type Row = {
   shield: string;
   barrierMarket: string;
+  asset?: string;
   direction: "below" | "above";
   strike: number;
   expiryTs: number;
@@ -154,7 +155,7 @@ export default function Shields() {
                     <tr key={r.shield}>
                       <td>
                         <span className="barrier" />
-                        Protected {r.direction === "below" ? "down" : "up"} to <span className="mono">{usd(r.strike)}</span>
+                        {r.asset ?? "SOL"} protected {r.direction === "below" ? "down" : "up"} to <span className="mono">{usd(r.strike)}</span>
                         <div className="caption">
                           Expires {localTime(r.expiryTs)} · premium <span className="mono">{usdc(r.premium)}</span>
                         </div>
@@ -179,14 +180,14 @@ export default function Shields() {
                           (r.status === "Touched" ? `Touched at ${usd(r.touchPrice)}. The keeper resolves it within a minute` : "No touch so far. Late proofs are accepted for 10 minutes after expiry")}
                         {s === "Claimable" && <>Touched at <span className="mono">{usd(r.touchPrice)}</span></>}
                         {s === "Claimed" && <>Paid out</>}
-                        {s === "Expired" && <>SOL did not touch the strike</>}
+                        {s === "Expired" && <>{r.asset ?? "SOL"} did not touch the strike</>}
                         {s === "Sold" && <>Sold back to the pool before expiry</>}
                       </td>
                       <td className="r">
                         <div className="row-actions">
                         {(s === "Active" || (s === "Awaiting resolution" && r.status === "Open")) && <ProveButton market={r.barrierMarket} onResult={(m) => (setMsg(m), void load())} />}
                         {s === "Active" && r.expiryTs - now > 30 && (
-                          <button className="small" onClick={() => setSell({ market: r.barrierMarket, direction: r.direction, strike: r.strike, expiryTs: r.expiryTs, sell: { side: "yes", amount: r.yes } })}>
+                          <button className="small" onClick={() => setSell({ market: r.barrierMarket, asset: r.asset, direction: r.direction, strike: r.strike, expiryTs: r.expiryTs, sell: { side: "yes", amount: r.yes } })}>
                             Sell
                           </button>
                         )}
