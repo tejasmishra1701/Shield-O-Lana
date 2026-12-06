@@ -35,6 +35,8 @@ Rust/Anchor run in WSL; TypeScript runs on Windows (PowerShell or Git Bash).
   `wsl bash -lc 'cd "/mnt/d/solana hackathon" && cargo-build-sbf --tools-version v1.57 --arch v3 --manifest-path programs/shield/Cargo.toml --sbf-out-dir target/deploy && anchor idl build -p shield -o target/idl/shield.json'`
   then copy the IDL: `wsl bash -lc 'cat ~/shield-target/idl/shield.json' > packages/sdk/src/idl/shield.json`
   (`anchor build` alone produces a v0-v2 binary that devnet rejects.)
+- `anchor idl build` switches the Solana CLI back to 3.1.10, which refuses the v3 binary. Before a deploy re-link 4.5:
+  `wsl bash -lc 'ln -sfn ~/.local/share/solana/install/releases/4.5.0-rc.1/solana-release ~/.local/share/solana/install/active_release'`
 - Program deploy (WSL, solana-cli 4.5.0-rc.1, devnet via Helius):
   `wsl bash -lc 'cd "/mnt/d/solana hackathon" && solana program deploy target/deploy/shield.so --program-id target/deploy/shield-keypair.json'`
 - Rust tests (WSL): `wsl bash -lc 'cd "/mnt/d/solana hackathon" && cargo test -p shield'`

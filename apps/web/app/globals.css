@@ -782,3 +782,43 @@ main.lp { max-width: none; padding: 0 0 calc(64px + env(safe-area-inset-bottom))
 .howto li::before { content: counter(step, decimal-leading-zero); font: var(--t-caption) / 20px var(--mono); color: var(--muted); }
 .lp-foot .install { margin-left: auto; }
 .lp-foot .install + .lp-foot-note { margin-left: 0; }
+
+/* ---------- Vault, margin account, venue ticket ---------- */
+.facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; padding: 20px 0; margin-top: 20px; border-top: 1px solid var(--line); }
+.facts.three { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 0; padding: 0; border-top: 0; }
+.facts + table { border-top: 1px solid var(--line); }
+.facts .label { font-size: var(--t-small); color: var(--text-2); }
+.facts .value { font: 400 var(--t-heading)/24px var(--mono); font-variant-numeric: tabular-nums; margin-top: 8px; }
+.facts .value.plain { font: 400 var(--t-small)/20px var(--sans); color: var(--text-2); }
+.facts .value.paid, .caption.paid { color: var(--accent); }
+.facts .vault-out { margin: 8px 0 0 -12px; }
+.vault-lede { color: var(--text-2); line-height: 22px; max-width: 76ch; }
+
+.check { flex-direction: row; align-items: flex-start; gap: 12px; padding: 12px 0; font-size: var(--t-body); line-height: 20px; color: var(--text); cursor: pointer; }
+.check input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; padding: 0; accent-color: var(--primary); cursor: pointer; }
+.check > span:first-of-type { flex: 1; min-width: 0; }
+.check small { display: block; margin-top: 4px; font-size: var(--t-caption); line-height: 18px; color: var(--muted); }
+.sheet .check { margin-top: 8px; border-top: 1px solid var(--line); }
+
+.venue { display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 24px; align-items: start; }
+.ticket .tabs.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ticket .tabs.two .tab { align-items: center; }
+.ticket-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: end; }
+.ticket-lev { display: flex; flex-direction: column; gap: 8px; font-size: var(--t-caption); line-height: 16px; color: var(--text-2); }
+.ticket-lev .seg button { height: 32px; }
+.ticket-shield { margin-top: 20px; padding: 4px 16px; border: 1px solid var(--line); border-radius: var(--r-md); }
+.ticket-shield.on { border-color: var(--line-strong); background: var(--raised); }
+.ticket-shield .check + .split, .ticket-shield .split + .check { border-top: 1px solid var(--line); }
+.ticket-window { padding: 12px 0; }
+.ticket-price { flex: none; font: var(--t-body) var(--mono); font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
+.ticket-total { margin-bottom: 20px; }
+.ticket .msg { justify-content: flex-start; }
+.ticket .msg .ghost { margin-left: auto; }
+.snippet { margin: 16px 0 0; padding: 16px; overflow-x: auto; background: var(--bg-deep); border: 1px solid var(--line); border-radius: var(--r-md); font: var(--t-small)/20px var(--mono); color: var(--text-2); }
+main.embed { max-width: 452px; padding: 16px 16px 24px; }
+main.embed .note { text-align: center; }
+
+@media (max-width: 960px) {
+  .venue { grid-template-columns: minmax(0, 1fr); }
+  .facts, .facts.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

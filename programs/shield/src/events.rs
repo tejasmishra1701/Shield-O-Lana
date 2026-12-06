@@ -48,3 +48,45 @@ pub struct ShieldClaimed {
     pub owner: Pubkey,
     pub cover: u64,
 }
+
+#[event]
+pub struct VaultDeposited {
+    pub vault: Pubkey,
+    pub ts: i64,
+    pub owner: Pubkey,
+    pub amount: u64,
+}
+
+#[event]
+pub struct VaultDeployed {
+    pub vault: Pubkey,
+    pub ts: i64,
+    pub barrier_market: Pubkey,
+    pub amount: u64,
+}
+
+#[event]
+pub struct VaultSettledEvent {
+    pub vault: Pubkey,
+    pub ts: i64,
+    pub final_assets: u64,
+    pub final_shares: u64,
+}
+
+#[event]
+pub struct VaultWithdrawn {
+    pub vault: Pubkey,
+    pub ts: i64,
+    pub owner: Pubkey,
+    pub shares: u64,
+    pub amount: u64,
+}
+
+#[event]
+pub struct AutoClaimed {
+    pub barrier_market: Pubkey,
+    pub ts: i64,
+    pub shield: Pubkey,
+    pub owner: Pubkey,
+    pub amount: u64,
+}

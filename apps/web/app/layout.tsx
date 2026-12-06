@@ -31,7 +31,7 @@ export const metadata: Metadata = {
 
 // Runs before first paint: resolves the theme (saved choice, else the system's) so there is no flash of the wrong one,
 // and marks a session that has already seen the intro so it does not replay on every page load.
-const BOOT = `(function(){try{var d=document.documentElement,t=localStorage.getItem("theme"),m=t==="light"||t==="dark"?t:"system";d.dataset.mode=m;d.dataset.theme=m==="system"?(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"):m;if(sessionStorage.getItem("intro"))d.dataset.seen="1";else sessionStorage.setItem("intro","1")}catch(e){}})()`;
+const BOOT = `(function(){try{var d=document.documentElement,t=localStorage.getItem("theme"),m=t==="light"||t==="dark"?t:"system";d.dataset.mode=m;d.dataset.theme=m==="system"?(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"):m;if(sessionStorage.getItem("intro")||location.pathname.indexOf("/embed")===0)d.dataset.seen="1";else sessionStorage.setItem("intro","1")}catch(e){}})()`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

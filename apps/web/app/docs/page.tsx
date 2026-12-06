@@ -91,6 +91,42 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
     ),
   },
   {
+    id: "margin",
+    title: "Cover paid as margin",
+    body: (
+      <>
+        <p>
+          A payout you have to claim arrives after the liquidation it was meant to soften. So a shield can be bought with the top-up on: the same transaction that buys it delegates its YES shares to the Stave program
+          and opens a margin account for your wallet. From then on nobody needs your signature.
+        </p>
+        <p>
+          The moment the strike is touched, the keeper calls the program, which redeems the delegated shares and puts the USDC into your margin account, before expiry and usually within a minute. Anyone may make that
+          call. The program only accepts it for a touched market, only for the cover you delegated, and can only send the money to the margin account of the shield&apos;s owner. You can withdraw from the margin account to
+          your wallet at any time.
+        </p>
+        <p>
+          On devnet the margin account belongs to Stave, so it shows the mechanism and does not change a position on Phoenix. A venue that integrates Stave would point the payout at its own margin account for the
+          position.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "venue",
+    title: "Inside a venue's order ticket",
+    body: (
+      <>
+        <p>
+          The <Link href="/venue">Venue</Link> page shows Stave where it belongs: in the order ticket. Ticking one box adds the shield to the order, sized to the margin and struck at the liquidation price, and one
+          signature places both. The perp order on that page is simulated. The shield, the delegation and the top-up are real devnet transactions.
+        </p>
+        <p>
+          The same ticket is available on its own at <Link href="/embed/ticket">/embed/ticket</Link>, for a venue to embed in a frame while it builds the two calls into its own ticket.
+        </p>
+      </>
+    ),
+  },
+  {
     id: "limits",
     title: "What a shield does not cover",
     body: (
@@ -131,6 +167,26 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
         <p>
           You can withdraw before expiry. Liquidity comes back as YES and NO shares; matched pairs convert to USDC at 1 each, and any remainder can be sold or held to resolution. The 2% pool fee is not paid to liquidity
           providers. The pm-AMM splits it between its own treasury and the market creator.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "vault",
+    title: "The vault",
+    body: (
+      <>
+        <p>
+          The vault underwrites a whole day of shields with one deposit. Each series belongs to one Day expiry. Deposits are taken at par until they close, 20 hours before that expiry, and until then you can take your
+          deposit back in full.
+        </p>
+        <p>
+          When deposits close the keeper spreads the series evenly over that day&apos;s open pools. The program enforces where the money can go: only into Stave&apos;s own open markets, and only ones that expire before
+          the series settles. After the pools resolve, anyone can bring the capital home, and the series settles 15 minutes after expiry. You then withdraw your share of what came back.
+        </p>
+        <p>
+          A series earns when prices stay away from the strikes and loses when they touch. In a devnet test, 100 USDC in a pool that was not touched returned 100.67, and 100 USDC in a pool that was touched returned
+          84.79. A series can settle below what was deposited.
         </p>
       </>
     ),

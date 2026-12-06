@@ -2,16 +2,19 @@
 // the Helius key never reaches the browser; the browser only signs.
 import "server-only";
 import { createRequire } from "module";
+import { createHash } from "crypto";
 import {
   ComputeBudgetProgram,
   Connection,
   Keypair,
   PublicKey,
+  SystemProgram,
   Transaction,
   TransactionInstruction,
 } from "@solana/web3.js";
-import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { ASSETS, PYTH_FEED_ID, authorityPda, lpEstimate, shieldPda } from "@shield/sdk";
+import { TOKEN_PROGRAM_ID, createApproveInstruction, createAssociatedTokenAccountIdempotentInstruction, getAccount, getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { ASSETS, PYTH_FEED_ID, authorityPda, configPda, lpEstimate, marginPda, marginUsdcPda, redeemValue, seriesPhase, shieldPda, vaultAuthorityPda,
+  vaultUsdcPda, vaultPda, vaultPositionPda } from "@shield/sdk";
 import idl from "@shield/sdk/idl/shield.json";
 
 const require = createRequire(import.meta.url);
@@ -54,8 +57,16 @@ async function toUnsigned(feePayer: PublicKey, ixs: TransactionInstruction[], un
   return tx.serialize({ requireAllSignatures: false, verifySignatures: false }).toString("base64");
 }
 
-/** swap (USDC -> YES) + record_shield in one transaction (SPIKES S4). Records cover = minOutput, which the swap guarantees. */
-export async function buildBuy(owner: PublicKey, q: { pmMarket: string; barrierMarket: string; amountIn: number; minOutput: number }) {
+/**
+ * swap (USDC -> YES) + record_shield in one transaction (SPIKES S4). Records cover = minOutput, which the swap guarantees.
+ * With `toMargin` the same transaction delegates the payout to the owner's margin account. `venue` and `ref` tie the
+ * shield to an order placed on an integrating venue.
+ */
+export async function buildBuy(
+  owner: PublicKey,
+  q: { pmMarket: string; barrierMarket: string; amountIn: number; minOutput: number },
+  opts: { toMargin?: boolean; venue?: number; ref?: string } = {},
+) {
   const { program, pm, authority } = chain();
   const market = new PublicKey(q.pmMarket);
   const barrier = new PublicKey(q.barrierMarket);
@@ -66,7 +77,7 @@ export async function buildBuy(owner: PublicKey, q: { pmMarket: string; barrierM
   const shield = shieldPda(chain().programId, barrier, owner, shieldId);
   const swap = await pm.ix.swap({ signer: owner, market, direction: "usdcToYes", amountIn: q.amountIn, minOutput: q.minOutput, creatorAuthority: authority });
   const record = await program.methods
-    .recordShield(new BN(shieldId.toString()), new BN(q.minOutput), new BN(q.amountIn), 0, Array(32).fill(0))
+    .recordShield(new BN(shieldId.toString()), new BN(q.minOutput), new BN(q.amountIn), opts.venue ?? 0, opts.ref ? Array.from(createHash("sha256").update(opts.ref).digest()) : Array(32).fill(0))
     .accounts({ owner, barrierMarket: barrier, shield, ownerYes: yesAta })
     .instruction();
   const tx = await toUnsigned(
@@ -76,6 +87,7 @@ export async function buildBuy(owner: PublicKey, q: { pmMarket: string; barrierM
       createAssociatedTokenAccountIdempotentInstruction(owner, getAssociatedTokenAddressSync(noMint, owner), owner, noMint),
       swap,
       record,
+      ...(opts.toMargin ? await toMarginIxs(owner, yesAta, q.minOutput) : []),
     ],
     1_400_000,
   );
@@ -168,10 +180,8 @@ export async function shieldsOf(owner: PublicKey) {
     rows.map(async ({ publicKey, account: s }: any) => {
       const b: any = byKey.get(s.barrierMarket.toBase58());
       const pmMarket: PublicKey = b.pmMarket;
-      const yes = await conn
-        .getTokenAccountBalance(getAssociatedTokenAddressSync(pm.yesMint(pmMarket), owner))
-        .then((x) => Number(x.value.amount) / 1e6)
-        .catch(() => 0);
+      const held = await getAccount(conn, getAssociatedTokenAddressSync(pm.yesMint(pmMarket), owner)).catch(() => null);
+      const yes = held ? Number(held.amount) / 1e6 : 0;
       const status = STATUS[b.status as number];
       const touchedTs = Number(b.touchPublishTime);
       const k: any = pool.get(s.barrierMarket.toBase58());
@@ -190,6 +200,11 @@ export async function shieldsOf(owner: PublicKey) {
         premium: Number(s.premiumPaid) / 1e6,
         createdTs: Number(s.createdTs),
         claimed: s.claimed,
+        /** The payout is delegated: it lands in the margin account at the touch. */
+        toMargin: !s.claimed && !!held?.delegate?.equals(chain().authority) && held.delegatedAmount >= BigInt(s.cover.toString()),
+        paidToMargin: s.claimed && (s.venue & PAID_AS_MARGIN) !== 0,
+        venue: s.venue & ~PAID_AS_MARGIN,
+        ref: Buffer.from(s.positionRef).toString("hex"),
         yes,
         poolPrice: k?.poolPrice ?? null,
       };
@@ -328,4 +343,156 @@ export async function buildLpRedeem(owner: PublicKey, pmMarket: PublicKey) {
   const pairs = yes < no ? yes : no;
   if (pairs <= 0n) return null;
   return toUnsigned(owner, [await pm.ix.redeemPair({ signer: owner, market: pmMarket, amount: pairs.toString() })], 300_000);
+}
+
+// ---------- cover paid as margin ----------
+
+/** Set on a shield's venue byte by the program when its cover was paid into the margin account. */
+export const PAID_AS_MARGIN = 0x80;
+
+/** The owner's margin account: where a delegated shield pays at the touch. */
+export async function marginOf(owner: PublicKey) {
+  const { conn, program, programId } = chain();
+  const m: any = await program.account.marginAccount.fetchNullable(marginPda(programId, owner));
+  if (!m) return { open: false, balance: 0, restored: 0 };
+  const balance = await conn
+    .getTokenAccountBalance(marginUsdcPda(programId, owner))
+    .then((b) => Number(b.value.amount) / 1e6)
+    .catch(() => 0);
+  return { open: true, balance, restored: Number(m.restoredTotal) / 1e6 };
+}
+
+async function openMarginIx(owner: PublicKey) {
+  const { program, programId, mint, authority } = chain();
+  return program.methods
+    .openMargin()
+    .accountsStrict({
+      owner,
+      config: configPda(programId),
+      authority,
+      margin: marginPda(programId, owner),
+      marginUsdc: marginUsdcPda(programId, owner),
+      collateralMint: mint,
+      tokenProgram: TOKEN_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+    })
+    .instruction();
+}
+
+/** Opens the margin account, or moves `usdc` from it back to the wallet. */
+export async function buildMargin(owner: PublicKey, action: string, usdc?: number) {
+  const { program, programId, mint, authority } = chain();
+  if (action === "open") return toUnsigned(owner, [await openMarginIx(owner)], 100_000);
+  if (action !== "withdraw") throw new Error("unknown action");
+  const amount = Math.floor(Number(usdc) * 1e6);
+  if (!(amount > 0)) throw new Error("nothing to withdraw");
+  const ata = getAssociatedTokenAddressSync(mint, owner);
+  const ix = await program.methods
+    .marginWithdraw(new BN(amount))
+    .accountsStrict({ owner, config: configPda(programId), authority, margin: marginPda(programId, owner), marginUsdc: marginUsdcPda(programId, owner), ownerUsdc: ata, tokenProgram: TOKEN_PROGRAM_ID })
+    .instruction();
+  return toUnsigned(owner, [createAssociatedTokenAccountIdempotentInstruction(owner, ata, owner, mint), ix], 100_000);
+}
+
+/**
+ * The instructions that hand a shield's payout to the margin account: open the account when the owner has
+ * none, and delegate the YES shares to the program. A token account has one delegated amount, so the new
+ * cover is added to what earlier shields on the same market already delegated.
+ */
+async function toMarginIxs(owner: PublicKey, yesAta: PublicKey, cover: number): Promise<TransactionInstruction[]> {
+  const { conn, programId, authority } = chain();
+  const [margin, yes] = await Promise.all([conn.getAccountInfo(marginPda(programId, owner)), getAccount(conn, yesAta).catch(() => null)]);
+  const already = yes?.delegate?.equals(authority) ? yes.delegatedAmount : 0n;
+  const ixs: TransactionInstruction[] = margin ? [] : [await openMarginIx(owner)];
+  ixs.push(createApproveInstruction(yesAta, authority, owner, already + BigInt(cover)));
+  return ixs;
+}
+
+// ---------- underwriting vault (Earn) ----------
+
+const DAY = 86400;
+
+/** Every series, newest first, with the pools it funds and the owner's position. */
+export async function vaultSeries(owner: PublicKey | null) {
+  const { conn, program, programId, mint } = chain();
+  const now = Math.floor(Date.now() / 1000);
+  const big = (v: any) => BigInt(v.toString());
+  const [vaults, allocations, positions, marketsRes]: any[] = await Promise.all([
+    program.account.vault.all(),
+    program.account.allocation.all(),
+    owner ? program.account.vaultPosition.all([{ memcmp: { offset: 8, bytes: owner.toBase58() } }]) : [],
+    keeper("/markets").catch(() => ({ body: { markets: [] } })),
+  ]);
+  const market = new Map<string, any>((marketsRes.body.markets ?? []).map((m: any) => [m.address, m]));
+  const mine = new Map<string, bigint>(positions.map((p: any) => [p.account.vault.toBase58(), big(p.account.shares)]));
+  // A series is named by its Day expiry; anything else is a test series.
+  const rows = vaults.filter((v: any) => Number(v.account.vaultId) % DAY === 0);
+  const idle: bigint[] = await Promise.all(
+    rows.map((v: any) =>
+      conn
+        .getTokenAccountBalance(vaultUsdcPda(programId, v.publicKey))
+        .then((b) => BigInt(b.value.amount))
+        .catch(() => 0n),
+    ),
+  );
+  const series = rows.map(({ publicKey, account: a }: any, i: number) => {
+    const state = { closeTs: Number(a.depositsCloseTs), settleTs: Number(a.settleTs), totalDeployed: big(a.totalDeployed), settled: a.settled as boolean };
+    const shares = mine.get(publicKey.toBase58()) ?? 0n;
+    const finalAssets = big(a.finalAssets);
+    const finalShares = big(a.finalShares);
+    return {
+      id: Number(a.vaultId),
+      vault: publicKey.toBase58(),
+      expiryTs: Number(a.vaultId),
+      closeTs: state.closeTs,
+      settleTs: state.settleTs,
+      phase: seriesPhase(state, now),
+      deposits: Number(big(a.totalShares)) / 1e6,
+      deployed: Number(state.totalDeployed) / 1e6,
+      idle: Number(idle[i]) / 1e6,
+      openPools: a.openAllocations as number,
+      finalAssets: Number(finalAssets) / 1e6,
+      /** Return of a settled series on its deposits, as a fraction. */
+      result: a.settled && finalShares > 0n ? Number(finalAssets) / Number(finalShares) - 1 : null,
+      pools: allocations
+        .filter((x: any) => x.account.vault.equals(publicKey))
+        .map((x: any) => {
+          const m = market.get(x.account.barrierMarket.toBase58());
+          return { market: x.account.barrierMarket.toBase58(), deployed: Number(big(x.account.deployed)) / 1e6, asset: m?.asset ?? "SOL", direction: m?.direction ?? null, strike: m?.strike ?? null, status: m?.status ?? null, poolPrice: m?.poolPrice ?? null };
+        })
+        .sort((x: any, y: any) => String(x.asset).localeCompare(y.asset) || (x.strike ?? 0) - (y.strike ?? 0)),
+      position: shares > 0n ? { shares: Number(shares) / 1e6, value: a.settled ? Number(redeemValue(shares, finalAssets, finalShares)) / 1e6 : Number(shares) / 1e6 } : null,
+    };
+  });
+  return { now, series: series.sort((x: any, y: any) => y.id - x.id) };
+}
+
+/** Deposit into a series that is still open, or take a position out (at par before any deploy, pro rata after settlement). */
+export async function buildVault(owner: PublicKey, id: number, action: string, usdc?: number) {
+  const { program, programId, mint } = chain();
+  const vault = vaultPda(programId, BigInt(id));
+  const vaultAuthority = vaultAuthorityPda(programId, vault);
+  const ownerUsdc = getAssociatedTokenAddressSync(mint, owner);
+  const accounts = {
+    owner,
+    config: configPda(programId),
+    vault,
+    vaultAuthority,
+    vaultUsdc: vaultUsdcPda(programId, vault),
+    ownerUsdc,
+    position: vaultPositionPda(programId, vault, owner),
+    tokenProgram: TOKEN_PROGRAM_ID,
+  };
+  if (action === "deposit") {
+    const amount = Math.floor(Number(usdc) * 1e6);
+    if (!(amount >= 1e6)) throw new Error("the smallest deposit is 1 USDC");
+    const v: any = await program.account.vault.fetchNullable(vault);
+    if (!v) throw new Error("this series does not exist");
+    if (Date.now() / 1000 > Number(v.depositsCloseTs) - 20) throw new Error("deposits for this series have closed");
+    const ix = await program.methods.vaultDeposit(new BN(amount)).accountsStrict({ ...accounts, collateralMint: mint, systemProgram: SystemProgram.programId }).instruction();
+    return toUnsigned(owner, [ix], 150_000);
+  }
+  if (action !== "withdraw") throw new Error("unknown action");
+  const ix = await program.methods.vaultWithdraw().accountsStrict(accounts).instruction();
+  return toUnsigned(owner, [createAssociatedTokenAccountIdempotentInstruction(owner, ownerUsdc, owner, mint), ix], 100_000);
 }

@@ -14,8 +14,9 @@ import {
   Transaction,
   TransactionInstruction,
 } from "@solana/web3.js";
-import { TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, createTransferInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { ASSETS, Asset, Direction, DIRECTION_CODE, PYTH_FEED_ID, STATUS, Status, authorityPda, barrierPda, configPda, fromE8 } from "@shield/sdk";
+import { TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, createTransferInstruction, getAccount, getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { ASSETS, Asset, Direction, DIRECTION_CODE, PYTH_FEED_ID, STATUS, Status, allocationPda, authorityPda, barrierPda, configPda, fromE8, marginPda, marginUsdcPda, vaultAuthorityPda,
+  vaultUsdcPda, vaultPda } from "@shield/sdk";
 import { devnet, env, repoRoot, require } from "./env.js";
 import { PoolView, poolFromMarket } from "./pool.js";
 export type { PoolView };
@@ -47,6 +48,8 @@ export type BarrierView = {
   shieldCount: number;
 };
 
+
+export type VaultView = { id: number; closeTs: number; settleTs: number; totalShares: bigint; totalDeployed: bigint; openAllocations: number; settled: boolean; idle: bigint };
 
 export type LatestPrice = { priceE8: bigint; price: number; publishTime: number; data: string[] };
 
@@ -365,22 +368,7 @@ export class Chain {
     const yes = await raw(getAssociatedTokenAddressSync(yesMint, owner));
     if (yes === 0n) throw new Error("no YES shares left to claim");
     const treasuryNo = getAssociatedTokenAddressSync(noMint, k);
-    let no = await raw(treasuryNo);
-    if (no < yes) {
-      // The treasury's NO sits in the pool as LP residuals until it is claimed.
-      const atas = [createAssociatedTokenAccountIdempotentInstruction(k, getAssociatedTokenAddressSync(yesMint, k), k, yesMint), createAssociatedTokenAccountIdempotentInstruction(k, treasuryNo, k, noMint)];
-      await this.send([...atas, await this.pm.ix.claimLpResiduals({ signer: k, market })], 300_000).catch(() => undefined);
-      no = await raw(treasuryNo);
-      if (no < yes) {
-        // Still short (a pool seeded near 50% has few residuals): the market is decided, so pull the
-        // treasury's liquidity out. That returns the pool's NO and stops the stale pool selling YES under 1.
-        const lp = await this.pm.fetchLpPosition(market, k).catch(() => null);
-        if (lp && BigInt(lp.shares.toString()) > 0n) {
-          await this.send([...atas, await this.pm.ix.withdrawLiquidity({ signer: k, market, sharesToBurn: lp.shares })], 400_000).catch(() => undefined);
-          no = await raw(treasuryNo);
-        }
-      }
-    }
+    const no = await this.sourceNo(market, yes);
     const amount = yes < no ? yes : no;
     if (amount === 0n) throw new Error("the treasury holds no NO for this market; sell the cover or claim after expiry");
     const full = amount === yes;
@@ -429,5 +417,204 @@ export class Chain {
       // withdraw may be refused after resolution; residuals + winnings alone still return most of the seed.
       return this.send([...atas, await this.pm.ix.claimLpResiduals({ signer: p, market }), await this.pm.ix.claimWinnings({ signer: p, market })], 400_000);
     }
+  }
+
+  /**
+   * NO tokens in the treasury for a market that has been touched, pulling them out of the pool when short:
+   * first the LP residuals, then the treasury's whole liquidity (the market is decided, and that also stops
+   * the stale pool selling YES under 1). Returns the treasury's NO balance, which may still be under `need`.
+   */
+  async sourceNo(market: PublicKey, need: bigint): Promise<bigint> {
+    const k = this.keeper.publicKey;
+    const yesMint: PublicKey = this.pm.yesMint(market);
+    const noMint: PublicKey = this.pm.noMint(market);
+    const treasuryNo = getAssociatedTokenAddressSync(noMint, k);
+    const raw = () => this.conn.getTokenAccountBalance(treasuryNo).then((x) => BigInt(x.value.amount)).catch(() => 0n);
+    let no = await raw();
+    if (no >= need) return no;
+    const atas = [createAssociatedTokenAccountIdempotentInstruction(k, getAssociatedTokenAddressSync(yesMint, k), k, yesMint), createAssociatedTokenAccountIdempotentInstruction(k, treasuryNo, k, noMint)];
+    await this.send([...atas, await this.pm.ix.claimLpResiduals({ signer: k, market })], 300_000).catch(() => undefined);
+    no = await raw();
+    if (no >= need) return no;
+    const lp = await this.pm.fetchLpPosition(market, k).catch(() => null);
+    if (lp && BigInt(lp.shares.toString()) > 0n) {
+      await this.send([...atas, await this.pm.ix.withdrawLiquidity({ signer: k, market, sharesToBurn: lp.shares })], 400_000).catch(() => undefined);
+      no = await raw();
+    }
+    return no;
+  }
+
+  // ---------- cover paid as margin ----------
+
+  /** Unclaimed shields on a market whose owner delegated the YES to the program and holds a margin account. */
+  async autoClaimable(barrier: string, pmMarket: string): Promise<{ shield: PublicKey; owner: PublicKey; cover: bigint }[]> {
+    const rows: any[] = await this.program.account.shield.all([{ memcmp: { offset: 40, bytes: barrier } }]);
+    const yesMint: PublicKey = this.pm.yesMint(new PublicKey(pmMarket));
+    const out: { shield: PublicKey; owner: PublicKey; cover: bigint }[] = [];
+    for (const { publicKey, account: s } of rows) {
+      if (s.claimed) continue;
+      const cover = BigInt(s.cover.toString());
+      const yes = await getAccount(this.conn, getAssociatedTokenAddressSync(yesMint, s.owner)).catch(() => null);
+      if (!yes || !yes.delegate?.equals(this.authority) || yes.delegatedAmount < cover || yes.amount < cover) continue;
+      if (!(await this.conn.getAccountInfo(marginPda(this.programId, s.owner)))) continue;
+      out.push({ shield: publicKey, owner: s.owner, cover });
+    }
+    return out;
+  }
+
+  /**
+   * Pays one delegated shield into its owner's margin account. While the market is only touched the
+   * treasury supplies the NO side of each pair; null means it holds too little, and the claim waits for expiry.
+   */
+  async autoClaim(c: { shield: PublicKey; owner: PublicKey; cover: bigint }, barrier: string, pmMarket: string, touchedOnly: boolean): Promise<string | null> {
+    const market = new PublicKey(pmMarket);
+    const k = this.keeper.publicKey;
+    const yesMint: PublicKey = this.pm.yesMint(market);
+    const noMint: PublicKey = this.pm.noMint(market);
+    if (touchedOnly && (await this.sourceNo(market, c.cover)) < c.cover) return null;
+    const ata = (mint: PublicKey, owner: PublicKey) => getAssociatedTokenAddressSync(mint, owner, true);
+    const ix = await this.program.methods
+      .autoClaim()
+      .accountsStrict({
+        payer: k,
+        config: configPda(this.programId),
+        authority: this.authority,
+        barrierMarket: new PublicKey(barrier),
+        shield: c.shield,
+        pmMarket: market,
+        collateralMint: this.mint,
+        yesMint,
+        noMint,
+        pmVault: this.pm.marketVault(market),
+        ownerYes: ata(yesMint, c.owner),
+        escrowYes: ata(yesMint, this.authority),
+        escrowNo: ata(noMint, this.authority),
+        authorityUsdc: ata(this.mint, this.authority),
+        funderNo: ata(noMint, k),
+        margin: marginPda(this.programId, c.owner),
+        marginUsdc: marginUsdcPda(this.programId, c.owner),
+        tokenProgram: TOKEN_PROGRAM_ID,
+        pmAmmProgram: env.pmAmmProgramId(),
+      })
+      .instruction();
+    const atas = [
+      [yesMint, this.authority],
+      [noMint, this.authority],
+      [noMint, k],
+    ].map(([mint, owner]) => createAssociatedTokenAccountIdempotentInstruction(k, ata(mint, owner), owner, mint));
+    return this.send([...atas, ix], 400_000);
+  }
+
+  // ---------- underwriting vault ----------
+
+  vaultKeys(id: number) {
+    const vault = vaultPda(this.programId, BigInt(id));
+    const auth = vaultAuthorityPda(this.programId, vault);
+    return { vault, auth, usdc: vaultUsdcPda(this.programId, vault) };
+  }
+
+  async vaults(): Promise<VaultView[]> {
+    const all: any[] = await this.program.account.vault.all();
+    const big = (v: any) => BigInt(v.toString());
+    return Promise.all(
+      all.map(async ({ account: a }) => {
+        const id = Number(a.vaultId);
+        const idle = await this.conn.getTokenAccountBalance(this.vaultKeys(id).usdc).then((b) => BigInt(b.value.amount)).catch(() => 0n);
+        return { id, closeTs: Number(a.depositsCloseTs), settleTs: Number(a.settleTs), totalShares: big(a.totalShares), totalDeployed: big(a.totalDeployed), openAllocations: a.openAllocations, settled: a.settled, idle };
+      }),
+    );
+  }
+
+  /** Opens a series and its collateral account. The signer PDA gets SOL for the rent of its LP positions. */
+  async vaultCreate(id: number, closeTs: number, settleTs: number): Promise<string> {
+    const k = this.vaultKeys(id);
+    const p = this.keeper.publicKey;
+    const ix = await this.program.methods
+      .vaultCreate(new BN(id), new BN(closeTs), new BN(settleTs), new BN(0.04 * LAMPORTS_PER_SOL))
+      .accountsStrict({ keeper: p, config: configPda(this.programId), vault: k.vault, vaultAuthority: k.auth, vaultUsdc: k.usdc, collateralMint: this.mint, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId })
+      .instruction();
+    return this.send([ix], 200_000);
+  }
+
+  private lpPositionOf(market: PublicKey, owner: PublicKey): PublicKey {
+    return PublicKey.findProgramAddressSync([Buffer.from("lp"), market.toBuffer(), owner.toBuffer()], env.pmAmmProgramId())[0];
+  }
+
+  /** Puts `amount` (raw) of a series' idle capital into one of Shield's open pools. */
+  async vaultDeploy(id: number, m: { address: string; pmMarket: string }, amount: bigint): Promise<string> {
+    const k = this.vaultKeys(id);
+    const barrier = new PublicKey(m.address);
+    const market = new PublicKey(m.pmMarket);
+    const ix = await this.program.methods
+      .vaultDeploy(new BN(amount.toString()))
+      .accountsStrict({
+        keeper: this.keeper.publicKey,
+        config: configPda(this.programId),
+        vault: k.vault,
+        vaultAuthority: k.auth,
+        vaultUsdc: k.usdc,
+        barrierMarket: barrier,
+        allocation: allocationPda(this.programId, k.vault, barrier),
+        pmMarket: market,
+        collateralMint: this.mint,
+        pmVault: this.pm.marketVault(market),
+        lpPosition: this.lpPositionOf(market, k.auth),
+        tokenProgram: TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+        pmAmmProgram: env.pmAmmProgramId(),
+      })
+      .instruction();
+    return this.send([ix], 1_400_000);
+  }
+
+  /** The barrier markets a series still has capital in. */
+  async vaultAllocations(id: number): Promise<{ barrier: string; deployed: bigint }[]> {
+    const rows: any[] = await this.program.account.allocation.all([{ memcmp: { offset: 8, bytes: this.vaultKeys(id).vault.toBase58() } }]);
+    return rows.map((r) => ({ barrier: r.account.barrierMarket.toBase58(), deployed: BigInt(r.account.deployed.toString()) }));
+  }
+
+  /** Brings a resolved pool's capital back into the series. */
+  async vaultUnwind(id: number, m: { address: string; pmMarket: string }): Promise<string> {
+    const k = this.vaultKeys(id);
+    const p = this.keeper.publicKey;
+    const barrier = new PublicKey(m.address);
+    const market = new PublicKey(m.pmMarket);
+    const yesMint: PublicKey = this.pm.yesMint(market);
+    const noMint: PublicKey = this.pm.noMint(market);
+    const sides = [yesMint, noMint].map((mint) => getAssociatedTokenAddressSync(mint, k.auth, true));
+    const ix = await this.program.methods
+      .vaultUnwind()
+      .accountsStrict({
+        submitter: p,
+        config: configPda(this.programId),
+        keeper: p,
+        vault: k.vault,
+        vaultAuthority: k.auth,
+        vaultUsdc: k.usdc,
+        vaultYes: sides[0],
+        vaultNo: sides[1],
+        barrierMarket: barrier,
+        allocation: allocationPda(this.programId, k.vault, barrier),
+        pmMarket: market,
+        collateralMint: this.mint,
+        yesMint,
+        noMint,
+        pmVault: this.pm.marketVault(market),
+        lpPosition: this.lpPositionOf(market, k.auth),
+        tokenProgram: TOKEN_PROGRAM_ID,
+        pmAmmProgram: env.pmAmmProgramId(),
+      })
+      .instruction();
+    const atas = [yesMint, noMint].map((mint, i) => createAssociatedTokenAccountIdempotentInstruction(p, sides[i], k.auth, mint));
+    return this.send([...atas, ix], 600_000);
+  }
+
+  async vaultSettle(id: number): Promise<string> {
+    const k = this.vaultKeys(id);
+    const ix = await this.program.methods
+      .vaultSettle()
+      .accountsStrict({ submitter: this.keeper.publicKey, config: configPda(this.programId), vault: k.vault, vaultAuthority: k.auth, vaultUsdc: k.usdc })
+      .instruction();
+    return this.send([ix], 100_000);
   }
 }

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { Sheet } from "@/components/Sheet";
 import { SkeletonTable } from "@/components/Skeleton";
+import { VaultPanel } from "@/components/VaultPanel";
 import { api, useWallet } from "@/lib/wallet";
 import { countdown, explorerTx, localTime, pct, usd, usdc } from "@/lib/format";
 
@@ -84,7 +85,7 @@ export default function Earn() {
       <div className="head">
         <div>
           <h1>Earn</h1>
-          <p className="sub">Add USDC to a pool and you underwrite its shields. You keep the premiums if the price stays away from the strike, and pay the cover if it touches</p>
+          <p className="sub">Underwrite the shields: put USDC into the vault for a whole day's ladder, or into a single pool. You keep the premiums if the price stays away from the strike, and pay the cover if it touches</p>
         </div>
         {data && (
           <div className="figure">
@@ -126,6 +127,8 @@ export default function Earn() {
               <div className="meta">{usdc(open.reduce((s, p) => s + (p.depth ?? 0), 0))} underwriting</div>
             </div>
           </div>
+
+          <VaultPanel now={now} />
 
           {mine.length > 0 && (
             <section className="card">

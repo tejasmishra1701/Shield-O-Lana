@@ -273,7 +273,7 @@ The pm-AMM program ID is the same on mainnet, where it handles real USDC. Every 
 
 ## 5. On-chain program
 
-The Shield program holds no user funds in the MVP. It records barrier markets, verifies touches, and signs pm-AMM calls as the market authority.
+The Shield program records barrier markets, verifies touches, and signs pm-AMM calls as the market authority. Markets and shields hold no user funds. Two opt-in features added after the MVP do: the underwriting vault and margin accounts (below).
 
 ### Accounts
 
@@ -288,7 +288,22 @@ The Shield program holds no user funds in the MVP. It records barrier markets, v
 - `direction`: 0 `Below`, 1 `Above`.
 - `strike_e8`: price × 10^8, matching Pyth's exponent of −8 for USD crypto feeds. `touch` rejects a price update whose exponent differs.
 - `pm_market_id`: the first 8 bytes (LE) of `sha256("shield" || barrier_market_pubkey)`. The pm-AMM market PDA is `["market", pm_market_id LE]` under the pm-AMM program.
-- `venue`: 0 manual, 1 Phoenix. `position_ref` is the Phoenix trader account, or zeroes.
+- `venue`: 0 manual, 1 Phoenix, 2 bought inside a venue's order ticket. `position_ref` is the Phoenix trader account, a hash of the venue's order id, or zeroes. The top bit (`0x80`) is set by `auto_claim` and cannot be set by a buyer: the cover was paid as margin.
+
+Vault and margin accounts:
+
+| Account | Seeds | Fields |
+|---|---|---|
+| `Vault` | `["vault", vault_id (u64 LE)]` | `vault_id`, `deposits_close_ts i64`, `settle_ts i64`, `total_shares u64`, `total_deployed u64`, `open_allocations u32`, `settled bool`, `final_assets u64`, `final_shares u64`, `bump`, `auth_bump` |
+| Vault authority | `["vault_auth", vault]` | No data. Owns the series' token accounts, signs its pm-AMM calls, pays its LP positions' rent. |
+| Vault collateral | `["vault_usdc", vault]` | Token account of the collateral mint, owned by the vault authority. The only collateral account any vault instruction accepts: a substitute fails with `ConstraintSeeds`, so nobody can settle a series against an empty account. |
+| `VaultPosition` | `["vpos", vault, owner]` | `owner`, `vault`, `shares u64`, `bump` |
+| `Allocation` | `["alloc", vault, barrier_market]` | `vault`, `barrier_market`, `deployed u64`, `bump`. Exists while the series has capital in that pool. |
+| `MarginAccount` | `["margin", owner]` | `owner`, `restored_total u64`, `bump` |
+| Margin collateral | `["margin_usdc", owner]` | mUSDC token account owned by `Authority`. |
+
+- A series is named by its Day expiry: `vault_id = expiry_ts`, `deposits_close_ts = expiry_ts − 20 h`, `settle_ts = expiry_ts + touch grace + 5 min` (`packages/sdk/src/vault.ts`).
+- Shares are issued 1:1 with mUSDC and only before `deposits_close_ts`, so no depositor can enter a series whose value has moved.
 
 ### Instructions
 
@@ -302,9 +317,19 @@ The Shield program holds no user funds in the MVP. It records barrier markets, v
 | `mark_claimed()` | owner | Sets `claimed = true`. Sent in the same transaction as pm-AMM `claim_winnings`. | Market not `ResolvedYes`; already claimed |
 | `sweep_fees(amount)` | admin | Moves mUSDC from the `Authority` token account to the treasury. | Not admin |
 
+| `vault_create(vault_id, deposits_close_ts, settle_ts, rent_lamports)` | keeper | Creates `Vault` and its collateral account; sends `rent_lamports` to the vault authority. | Not keeper; `deposits_close_ts <= now`; `settle_ts <= deposits_close_ts` |
+| `vault_deposit(amount)` | owner | Moves mUSDC into the series, issues shares at par. | Paused; `amount == 0`; `now >= deposits_close_ts`; settled |
+| `vault_deploy(amount)` | keeper | CPIs pm-AMM `deposit_liquidity` signed by the vault authority; creates or grows the `Allocation`. | Not keeper; `now < deposits_close_ts`; settled; market not `Open`; market expires after `settle_ts`; `amount == 0` or above the idle balance |
+| `vault_unwind()` | anyone | CPIs `claim_lp_residuals` then `claim_winnings` for the winning side; closes the `Allocation`. The LP position is checked by its pm-AMM seeds, so the residual claim cannot be skipped. | Market not resolved |
+| `vault_settle()` | anyone | Records `final_assets` (the collateral balance) and `final_shares`. | Already settled; nothing was deployed; an allocation is still open; `now < settle_ts` |
+| `vault_withdraw()` | owner | Pays the position and closes it: at par while nothing is deployed, `shares × final_assets / final_shares` (floor) after settlement. | No shares; capital deployed and not settled |
+| `open_margin()` | owner | Creates `MarginAccount` and its collateral account. | Already open |
+| `margin_withdraw(amount)` | owner | Moves mUSDC from the margin collateral to the owner. | Not the owner; `amount == 0`; above the balance |
+| `auto_claim()` | anyone | Pays a shield into its owner's margin account. Moves `cover` YES from the owner (SPL delegation to `Authority`) into escrow; while `Touched`, takes `cover` NO from the caller and CPIs `redeem_pair`; after `ResolvedYes`, CPIs `claim_winnings`. Sends the proceeds to the owner's margin collateral, sets `claimed` and the `0x80` venue bit. | Market not `Touched` or `ResolvedYes`; already claimed; YES not delegated to `Authority` for at least `cover`; margin accounts not the shield owner's |
+
 ### Events
 
-`MarketCreated`, `Touched`, `Resolved`, `ShieldRecorded`, `ShieldClaimed`. Each carries the `barrier_market` key, a timestamp and the fields its name implies. The stats indexer reads these.
+`MarketCreated`, `Touched`, `Resolved`, `ShieldRecorded`, `ShieldClaimed`, `VaultDeposited`, `VaultDeployed`, `VaultSettledEvent`, `VaultWithdrawn`, `AutoClaimed`. Each carries the `barrier_market` key, a timestamp and the fields its name implies. The stats indexer reads these.
 
 ### Invariants
 
@@ -314,7 +339,11 @@ Each has a program test (Section 10).
 2. A touch needs a fully verified Pyth update for the market's own feed with `publish_time` inside `[open_ts, expiry_ts]`.
 3. An untouched market resolves NO only after `expiry_ts + touch_grace_secs`.
 4. `create_market` cannot create a market that is already touchable.
-5. The program moves no tokens except in `sweep_fees`.
+5. Outside `sweep_fees`, the program moves tokens only for the vault and for margin accounts, and each path has one destination:
+   - a depositor's mUSDC goes into the series and comes back only to that depositor, at par before any deploy and pro rata after settlement; the sum paid out never exceeds `final_assets`;
+   - series capital leaves only into this program's own `Open` markets that expire by `settle_ts`, and returns only to the series;
+   - `auto_claim` pays only the shield owner's margin account, only for a touched market, only the delegated cover, once;
+   - margin collateral leaves only to its owner.
 
 ### pm-AMM facts this design relies on
 
@@ -406,6 +435,8 @@ The keeper is one always-on Node process that owns the treasury wallet. It runs 
 | **ladder** | Every 15 min | For the current Day and Week expiries, ensures every core-ladder market exists and is seeded with `SEED_USDC`. |
 | **watcher** | Continuously | Subscribes to the Hermes stream for each feed. On every update, checks all `Open` markets. On a crossing, posts that update and calls `touch`. Retries three times. |
 | **backfill** | On start, then every 10 min | For each `Open` market, reads 1-minute candle lows and highs since the last check. If a candle crossed the strike, fetches Hermes updates inside that minute until one is at or beyond the strike, then calls `touch`. |
+| **vault** | Every minute | Keeps the next Day series open for deposits. After a series closes, spreads its idle capital evenly over that day's open pools (`vault_deploy`). Unwinds resolved pools and settles the series. |
+| **margin** | After each touch, then every minute | For touched markets, finds unclaimed shields whose YES is delegated to `Authority` and whose owner has a margin account, sources NO from the treasury (residuals, then its liquidity) and calls `auto_claim`. Short of NO, the claim waits for the YES resolution, which needs none. |
 | **resolver** | Every minute | Past expiry: resolves `Touched` markets at once and `Open` markets after the grace period. |
 | **rebalancer** | Every 5 min | Compares pool price with fair price. Outside `REBALANCE_BAND`, trades a small clip toward fair: buys YES when the pool is cheap, sells YES or buys NO when it is rich. Capped per market per hour. |
 
@@ -453,6 +484,9 @@ A banner on every page reads: "Devnet play money. Phoenix positions are live mai
 | `/markets` | Markets | Keeper `GET /markets` |
 | `/markets/[id]` | Market | pm-AMM market account, keeper fair price |
 | `/stats` | Stats | Keeper `GET /stats` |
+| `/earn` | Earn | Pools and LP positions; vault series, allocations and positions read from the program (`/api/vault`) |
+| `/venue` | Venue | A simulated perp order ticket with the shield built in: one signature buys the shield, records it with `venue = 2`, opens the margin account and delegates the payout. Orders live in local storage |
+| `/embed/ticket` | Embeddable ticket | The same ticket with no site chrome, for an iframe |
 
 `/api/positions` returns, per position: `symbol`, `side`, `sizeBase`, `entryPrice`, `markPrice`, `collateralUsd` (of the subaccount), `liqPrice`, `subaccount`.
 

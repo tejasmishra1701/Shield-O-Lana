@@ -17,6 +17,7 @@ const LINKS = [
   ["/shields", "My Shields"],
   ["/markets", "Markets"],
   ["/earn", "Earn"],
+  ["/venue", "Venue"],
   ["/replay", "Replay"],
   ["/stats", "Stats"],
   ["/docs", "Docs"],
@@ -59,6 +60,9 @@ export function TopBar() {
       setBusy(false);
     }
   }
+
+  // An embedded ticket carries no site chrome, only the dialogs it opens.
+  if (path.startsWith("/embed")) return w.connecting ? <ConnectSheet onNote={() => undefined} /> : null;
 
   return (
     <>

@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
     const qs = new URLSearchParams({ asset: String(b.asset ?? "SOL"), side: b.side, liq: String(b.liq), cover: String(b.cover), window: b.window, ...(b.expiry ? { expiry: String(b.expiry) } : {}) });
     const q = (await keeper(`/quote?${qs}`)).body;
     if (!q.ok || !q.exists) return ok({ error: q.error ?? q.reason ?? "market does not exist", quote: q }, 409);
-    return ok({ ...(await buildBuy(owner, q)), quote: q });
+    return ok({ ...(await buildBuy(owner, q, { toMargin: b.toMargin === true, venue: b.venue === 2 ? 2 : 0, ref: typeof b.ref === "string" ? b.ref.slice(0, 64) : undefined })), quote: q });
   } catch (e) {
     return fail(e);
   }

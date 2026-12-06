@@ -32,6 +32,10 @@ import {
   toE8,
   touchProbability,
   weekExpiry,
+  VAULT_MIN_DEPLOY,
+  openSeriesExpiry,
+  seriesTimes,
+  splitDeploy,
 } from "@shield/sdk";
 import { PublicKey } from "@solana/web3.js";
 import { BarrierView, Chain, LatestPrice } from "./chain.js";
@@ -260,6 +264,7 @@ export class Keeper {
           if (signed.publishTime < m.openTs || signed.publishTime > m.expiryTs || !crosses(m.direction, m.strike, signed.price)) throw new Error(`signed price ${signed.price} no longer crosses`);
           return this.chain.touch(m.address, signed.data, m.asset).then((sig) => {
             m.status = "Touched";
+            void this.autoClaimJob([m]);
             log("watcher", `touched ${m.asset} ${m.direction} ${m.strike} at ${signed.price} (publish ${signed.publishTime}) tx=${sig}`);
             this.marketsAt = 0;
           });
@@ -392,6 +397,97 @@ export class Keeper {
     }
     if (n) this.marketsAt = 0;
     this.beat("resolver", true, `resolved ${n}`);
+    await this.autoClaimJob(n ? await this.listMarkets(0) : markets);
+  }
+
+  // ---------- cover paid as margin ----------
+
+  private autoClaimDone = new Set<string>();
+
+  /**
+   * Shields whose owner delegated the payout are paid into their margin account as soon as the market is
+   * touched, without the owner signing anything. Runs right after a touch and again every minute.
+   */
+  async autoClaimJob(markets: BarrierView[]) {
+    const t = now();
+    let paid = 0;
+    for (const m of markets) {
+      const touched = m.status === "Touched";
+      // A resolved market is only revisited for a while: by then every delegated shield has been paid.
+      if (!touched && !(m.status === "ResolvedYes" && t - m.expiryTs < 6 * 3600)) continue;
+      if (m.shieldCount === 0 || this.autoClaimDone.has(m.address)) continue;
+      try {
+        const list = await this.chain.autoClaimable(m.address, m.pmMarket);
+        let waiting = 0;
+        for (const c of list) {
+          const sig = await this.chain.autoClaim(c, m.address, m.pmMarket, touched);
+          if (!sig) {
+            waiting++;
+            continue;
+          }
+          paid++;
+          log("margin", `paid ${Number(c.cover) / 1e6} to ${c.owner.toBase58()} for ${m.asset} ${m.direction} ${m.strike} tx=${sig}`);
+        }
+        if (!waiting && !touched) this.autoClaimDone.add(m.address);
+      } catch (e: any) {
+        log("margin", `auto-claim failed ${m.address}: ${String(e.message ?? e).slice(0, 200)}`);
+      }
+    }
+    this.beat("margin", true, `paid ${paid}`);
+  }
+
+  // ---------- underwriting vault ----------
+
+  /**
+   * Every minute. One series per Day expiry: keep the next one open for deposits; once a series closes,
+   * spread its idle capital evenly over that day's open pools; bring capital home from resolved pools;
+   * settle when all of it is back.
+   */
+  async vaultJob() {
+    const t = now();
+    const vaults = await this.chain.vaults();
+    const notes: string[] = [];
+    const open = seriesTimes(openSeriesExpiry(t));
+    if (!vaults.some((v) => v.id === open.id)) {
+      const sig = await this.chain.vaultCreate(open.id, open.closeTs, open.settleTs);
+      log("vault", `opened series ${open.id} (deposits close ${new Date(open.closeTs * 1000).toISOString()}) tx=${sig}`);
+      notes.push(`opened ${open.id}`);
+    }
+    const markets = await this.listMarkets(30_000);
+    const byAddress = new Map(markets.map((m) => [m.address, m]));
+    for (const v of vaults) {
+      if (v.settled) continue;
+      try {
+        if (t >= v.closeTs && t < v.settleTs && v.idle >= VAULT_MIN_DEPLOY) {
+          // Pools of this series' own expiry, with enough life left to be worth underwriting.
+          const pools = markets.filter((m) => m.status === "Open" && m.expiryTs === v.id && m.expiryTs - t > 3600);
+          const parts = splitDeploy(v.idle, pools.length);
+          for (let i = 0; i < parts.length; i++) {
+            const sig = await this.chain.vaultDeploy(v.id, pools[i], parts[i]);
+            log("vault", `series ${v.id}: ${Number(parts[i]) / 1e6} into ${pools[i].asset} ${pools[i].direction} ${pools[i].strike} tx=${sig}`);
+          }
+          if (parts.length) notes.push(`deployed ${Number(v.idle) / 1e6} over ${parts.length}`);
+        }
+        if (v.openAllocations > 0) {
+          for (const a of await this.chain.vaultAllocations(v.id)) {
+            const m = byAddress.get(a.barrier);
+            if (!m || !m.status.startsWith("Resolved")) continue;
+            const sig = await this.chain.vaultUnwind(v.id, m);
+            v.openAllocations--;
+            log("vault", `series ${v.id}: unwound ${m.asset} ${m.direction} ${m.strike} (${m.status}) tx=${sig}`);
+          }
+        }
+        if (v.totalDeployed > 0n && v.openAllocations === 0 && t >= v.settleTs) {
+          const sig = await this.chain.vaultSettle(v.id);
+          log("vault", `series ${v.id}: settled tx=${sig}`);
+          notes.push(`settled ${v.id}`);
+        }
+      } catch (e: any) {
+        log("vault", `series ${v.id} failed: ${String(e.message ?? e).slice(0, 200)}`);
+        notes.push(`series ${v.id} error`);
+      }
+    }
+    this.beat("vault", true, notes.join("; ") || `${vaults.filter((v) => !v.settled).length} live`);
   }
 
   // ---------- rebalancer ----------

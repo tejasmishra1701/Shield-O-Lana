@@ -27,6 +27,8 @@ pub mod status {
 pub mod venue {
     pub const MANUAL: u8 = 0;
     pub const PHOENIX: u8 = 1;
+    /// Bought inside an integrating venue's order ticket.
+    pub const TICKET: u8 = 2;
 }
 
 #[account]
@@ -91,3 +93,81 @@ pub fn pm_market_id(barrier_market: &Pubkey) -> u64 {
     let h = solana_sha256_hasher::hashv(&[b"shield", barrier_market.as_ref()]);
     u64::from_le_bytes(h.to_bytes()[..8].try_into().unwrap())
 }
+
+// ---------------------------------------------------------------- underwriting vault
+
+pub const VAULT_SEED: &[u8] = b"vault";
+pub const VAULT_AUTH_SEED: &[u8] = b"vault_auth";
+/// The series' one collateral account. Fixed by seeds so no other account can stand in for it.
+pub const VAULT_USDC_SEED: &[u8] = b"vault_usdc";
+pub const VAULT_POS_SEED: &[u8] = b"vpos";
+pub const ALLOC_SEED: &[u8] = b"alloc";
+pub const MARGIN_SEED: &[u8] = b"margin";
+pub const MARGIN_USDC_SEED: &[u8] = b"margin_usdc";
+
+/// One series of underwriting capital. Shares are issued at par while deposits are open, the keeper
+/// spreads the capital across barrier-market pools once they close, and after every pool it used has
+/// resolved the series settles and each share redeems for its part of what came back.
+#[account]
+#[derive(InitSpace)]
+pub struct Vault {
+    pub vault_id: u64,
+    pub deposits_close_ts: i64,
+    pub settle_ts: i64,
+    /// Shares outstanding. One share is one raw unit of collateral paid in.
+    pub total_shares: u64,
+    /// Collateral ever sent into pools. Par refunds stop once this is non-zero.
+    pub total_deployed: u64,
+    /// Pools that still hold this vault's liquidity.
+    pub open_allocations: u32,
+    pub settled: bool,
+    /// Collateral in the vault and shares outstanding at settlement: the redemption rate.
+    pub final_assets: u64,
+    pub final_shares: u64,
+    pub bump: u8,
+    pub auth_bump: u8,
+}
+
+impl Vault {
+    /// What `shares` redeem for after settlement, rounded down.
+    pub fn redeem_value(&self, shares: u64) -> Option<u64> {
+        if self.final_shares == 0 {
+            return Some(0);
+        }
+        let v = (shares as u128).checked_mul(self.final_assets as u128)? / self.final_shares as u128;
+        u64::try_from(v).ok()
+    }
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct VaultPosition {
+    pub owner: Pubkey,
+    pub vault: Pubkey,
+    pub shares: u64,
+    pub bump: u8,
+}
+
+/// The vault's liquidity in one barrier market's pool.
+#[account]
+#[derive(InitSpace)]
+pub struct Allocation {
+    pub vault: Pubkey,
+    pub barrier_market: Pubkey,
+    pub deployed: u64,
+    pub bump: u8,
+}
+
+/// A trader's margin account. A shield whose owner has delegated the YES shares to the program is
+/// paid into it at the touch by anyone, so the cover arrives as margin without the trader signing.
+#[account]
+#[derive(InitSpace)]
+pub struct MarginAccount {
+    pub owner: Pubkey,
+    /// Collateral ever paid in by auto-claims.
+    pub restored_total: u64,
+    pub bump: u8,
+}
+
+/// Set on Shield::venue by auto_claim: the cover was paid into the owner's margin account.
+pub const PAID_AS_MARGIN: u8 = 0x80;

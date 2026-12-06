@@ -43,6 +43,7 @@ export function ShieldSheet({ position, spot, onClose }: { position: ManualPosit
   const [caps, setCaps] = useState<Partial<Record<Window, number>>>({});
   const [quotes, setQuotes] = useState<Partial<Record<Window, Quote | "loading">>>({});
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
+  const [toMargin, setToMargin] = useState(false);
 
   const coverFor = useCallback(
     (wi: Window) => {
@@ -111,7 +112,7 @@ export function ShieldSheet({ position, spot, onClose }: { position: ManualPosit
     try {
       const r = await api<{ tx: string }>("/api/tx/buy", {
         method: "POST",
-        body: JSON.stringify({ owner: w.address, asset: position.asset, side: position.side, liq: position.liq, cover: coverFor(win), window: win, expiry: qq.expiry }),
+        body: JSON.stringify({ owner: w.address, asset: position.asset, side: position.side, liq: position.liq, cover: coverFor(win), window: win, expiry: qq.expiry, toMargin }),
       });
       const sig = await w.signAndSend(r.tx);
       setPhase({ kind: "done", sig });
@@ -192,6 +193,16 @@ export function ShieldSheet({ position, spot, onClose }: { position: ManualPosit
               If {position.asset} touches <b>{usd(shown.strike)}</b> before <b>{shown.expiry ? localTime(shown.expiry) : "expiry"}</b>, Stave pays you <b>{usdc(coverFor(win))}</b>
             </div>
           </>
+        )}
+
+        {ready && phase.kind !== "done" && (
+          <label className="check">
+            <input type="checkbox" checked={toMargin} onChange={(e) => setToMargin(e.target.checked)} />
+            <span>
+              Pay it into my margin account at the touch
+              <small>Nothing to claim or sign: the cover arrives as collateral within a minute of the touch, before expiry</small>
+            </span>
+          </label>
         )}
 
         {phase.kind === "done" ? (

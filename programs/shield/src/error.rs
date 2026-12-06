@@ -56,4 +56,32 @@ pub enum ShieldError {
     Overflow,
     #[msg("Market has not been touched")]
     NotTouched,
+    #[msg("Deposits for this vault have closed")]
+    DepositsClosed,
+    #[msg("Deposits for this vault are still open")]
+    DepositsOpen,
+    #[msg("Amount must be greater than zero")]
+    ZeroAmount,
+    #[msg("Vault times must be in the future and in order")]
+    BadVaultTimes,
+    #[msg("Vault is already settled")]
+    VaultSettled,
+    #[msg("Vault is not settled and its capital is in pools")]
+    VaultInPlay,
+    #[msg("Vault still has liquidity in unresolved pools, or its settle time has not come")]
+    VaultNotReady,
+    #[msg("Market expires after the vault settles")]
+    MarketOutlivesVault,
+    #[msg("Token account does not belong to this vault or mint")]
+    WrongVaultAccount,
+    #[msg("Not enough idle collateral in the vault")]
+    InsufficientIdle,
+    #[msg("Market is not resolved")]
+    NotResolved,
+    #[msg("No shares to withdraw")]
+    NoShares,
+    #[msg("YES shares are not delegated to the program for the full cover")]
+    NotDelegated,
+    #[msg("Token account is not the right one for this claim")]
+    WrongClaimAccount,
 }

@@ -32,3 +32,17 @@ export function barrierPda(programId: PublicKey, feedHex: string, direction: Dir
 export function shieldPda(programId: PublicKey, barrier: PublicKey, owner: PublicKey, shieldId: bigint): PublicKey {
   return PublicKey.findProgramAddressSync([utf8("shield"), barrier.toBytes(), owner.toBytes(), u64le(shieldId)], programId)[0];
 }
+
+// Underwriting vault and margin accounts.
+export const vaultPda = (programId: PublicKey, vaultId: bigint) => PublicKey.findProgramAddressSync([utf8("vault"), u64le(vaultId)], programId)[0];
+/** Signs for a vault and owns its token accounts. */
+export const vaultAuthorityPda = (programId: PublicKey, vault: PublicKey) => PublicKey.findProgramAddressSync([utf8("vault_auth"), vault.toBytes()], programId)[0];
+/** A series' one collateral account: the program accepts no other. */
+export const vaultUsdcPda = (programId: PublicKey, vault: PublicKey) => PublicKey.findProgramAddressSync([utf8("vault_usdc"), vault.toBytes()], programId)[0];
+export const vaultPositionPda = (programId: PublicKey, vault: PublicKey, owner: PublicKey) =>
+  PublicKey.findProgramAddressSync([utf8("vpos"), vault.toBytes(), owner.toBytes()], programId)[0];
+export const allocationPda = (programId: PublicKey, vault: PublicKey, barrier: PublicKey) =>
+  PublicKey.findProgramAddressSync([utf8("alloc"), vault.toBytes(), barrier.toBytes()], programId)[0];
+export const marginPda = (programId: PublicKey, owner: PublicKey) => PublicKey.findProgramAddressSync([utf8("margin"), owner.toBytes()], programId)[0];
+/** The token account a touched, delegated shield pays into. */
+export const marginUsdcPda = (programId: PublicKey, owner: PublicKey) => PublicKey.findProgramAddressSync([utf8("margin_usdc"), owner.toBytes()], programId)[0];

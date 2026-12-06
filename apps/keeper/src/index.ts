@@ -251,6 +251,7 @@ async function main() {
   every("watcher", 1_000, () => keeper.watchTick());
   every("resolver", 60_000, () => keeper.resolverJob());
   every("ladder", 15 * 60_000, () => keeper.ladderJob());
+  every("vault", 60_000, () => keeper.vaultJob());
   every("rebalancer", 5 * 60_000, () => keeper.rebalancerJob());
   // The treasury refills itself from the pm-AMM devnet faucet (1,000 mUSDC per wallet per hour) when it runs low.
   every("treasury", 5 * 60_000, async () => {

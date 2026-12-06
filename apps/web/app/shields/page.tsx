@@ -7,6 +7,7 @@ import { countdown, explorerTx, localTime, usd, usdc } from "@/lib/format";
 import { ProveButton } from "@/components/ProveButton";
 import { TradeSheet, TradeTarget } from "@/components/TradeSheet";
 import { SkeletonTable } from "@/components/Skeleton";
+import { MarginCard } from "@/components/MarginCard";
 
 type Row = {
   shield: string;
@@ -21,6 +22,8 @@ type Row = {
   cover: number;
   premium: number;
   claimed: boolean;
+  toMargin?: boolean;
+  paidToMargin?: boolean;
   yes: number;
   poolPrice: number | null;
 };
@@ -147,6 +150,7 @@ export default function Shields() {
             <div className="meta">From shields that were touched</div>
           </div>
         </div>
+        <MarginCard />
         <section className="card">
           {w.ready && !w.address ? (
             <div className="empty">
@@ -187,25 +191,25 @@ export default function Shields() {
                         </div>
                       </td>
                       {/* Pays 1 USDC per YES share held; the recorded cover is the swap's guaranteed minimum. */}
-                      <td className="num r">{usdc(r.yes > 0 ? r.yes : r.cover)}</td>
+                      <td className="num r">{usdc(!r.claimed && r.yes > 0 ? r.yes : r.cover)}</td>
                       <td>
                         <span className={`state ${TONE[s]}`}>{s}</span>
                       </td>
                       <td className="secondary">
                         {s === "Active" && (
                           <>
-                            <span className="mono">{countdown(r.expiryTs, now)}</span> left · worth <span className="mono">{usdc(r.poolPrice != null ? r.yes * r.poolPrice : null)}</span> now
+                            <span className="mono">{countdown(r.expiryTs, now)}</span> left · worth <span className="mono">{usdc(r.poolPrice != null ? r.yes * r.poolPrice : null)}</span> now{r.toMargin ? " · pays into your margin account" : ""}
                           </>
                         )}
                         {s === "Touched" && (
                           <>
-                            Touched at <span className="mono">{usd(r.touchPrice)}</span>, {r.touchTime ? localTime(r.touchTime) : ""} · claim now, no need to wait for expiry
+                            Touched at <span className="mono">{usd(r.touchPrice)}</span>, {r.touchTime ? localTime(r.touchTime) : ""} · {r.toMargin ? "on its way to your margin account" : "claim now, no need to wait for expiry"}
                           </>
                         )}
                         {s === "Awaiting resolution" &&
                           (r.status === "Touched" ? `Touched at ${usd(r.touchPrice)}. The keeper resolves it within a minute` : "No touch so far. Late proofs are accepted for 10 minutes after expiry")}
                         {s === "Claimable" && <>Touched at <span className="mono">{usd(r.touchPrice)}</span></>}
-                        {s === "Claimed" && <>Paid out</>}
+                        {s === "Claimed" && <>{r.paidToMargin ? "Paid into your margin account at the touch" : "Paid out"}</>}
                         {s === "Expired" && <>{r.asset ?? "SOL"} did not touch the strike</>}
                         {s === "Sold" && <>Sold back to the pool before expiry</>}
                       </td>
@@ -217,7 +221,7 @@ export default function Shields() {
                             Sell
                           </button>
                         )}
-                        {(s === "Touched" || (s === "Awaiting resolution" && r.status === "Touched")) && (
+                        {(s === "Touched" || (s === "Awaiting resolution" && r.status === "Touched")) && !r.toMargin && (
                           <button className="primary small" onClick={() => claimNow(r)} disabled={busy === r.shield} aria-busy={busy === r.shield}>
                             {busy === r.shield ? "Claiming…" : `Claim ${usdc(r.yes)} now`}
                           </button>
