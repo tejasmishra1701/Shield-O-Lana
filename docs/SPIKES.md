@@ -139,3 +139,11 @@ Script `scripts/spike-s2-lifecycle.ts`, market `FXeyooJBzzdWWse5rLmZqtaXuSjv8cba
 - `GET /quote` execution (`scripts/m2-check.ts`): quote for 2 YES -> amountIn 1.026993 mUSDC -> 2.000109 YES received (floor 1.98). Tx `5keynnDx…`.
 - In the same run, the market the script bought (below 61.29) was not touched: SOL rose to 61.77. The resolver correctly resolved it NO after grace (`3MCP5zXL…`). The script's final "resolved YES" line depends on price, so it reported FAIL for that market. The touch criterion is met by the 61.35 market above.
 - The resolver also cleared the leftover M1 debris (two untouched markets resolved NO and recycled).
+
+## M3 web app and hosting — PASS 2026-12-07
+
+- Keeper on Render (free web service from `render.yaml`): https://shield-keeper.onrender.com. `/health` reports all three jobs ok and sigma 1.437 from 168 Phoenix 1h candles; the first `/health` after a cold start shows the 0.8 fallback until the first fetch lands. cron-job.org GETs `/health` every 10 minutes to keep the free instance awake. The local keeper is stopped (one keeper only).
+- Web app on Vercel (root `apps/web`): https://shield-o-lana.vercel.app.
+  - `packages/sdk/dist` is git-ignored, so the web `build` script runs `pnpm --filter @shield/sdk build` first.
+  - **Vercel functions do not allow `require()` of ES modules**, even on Node 26: `rpc-websockets@9` (under `@solana/web3.js`) does `require('uuid')` and `uuid@14` is ESM-only, so every API route returned 500. Fallback applied: root pnpm override `"rpc-websockets>uuid": "^11.1.0"` (uuid 11 still ships CJS and `v1`). Reproduced and verified locally with `node --no-experimental-require-module`. `apps/web` also pins `engines.node` to `22.x`.
+- Public URL, fresh burner, UI only: faucet (pm-AMM faucet, 1000 mUSDC) -> demo position -> create Demo market through the hosted keeper -> buy 10 YES cover for 5.27 mUSDC (`z2EyoRqK…`) -> My Shields shows Active. The hosted watcher touched the market at 61.5210 (strike 61.54) and the resolver resolved it YES at expiry. Claim from the UI (`51QM2tnp…`): balance 994.73 -> 1004.74 mUSDC, +10.00 for 10.0046 YES.

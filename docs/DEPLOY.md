@@ -1,5 +1,7 @@
 # Deploy: keeper on Render, web app on Vercel (both free)
 
+Live: keeper https://shield-keeper.onrender.com, web app https://shield-o-lana.vercel.app.
+
 The keeper and web app each read the same environment names as `.env`. Secrets go into each
 dashboard by hand and are never committed.
 
@@ -30,8 +32,8 @@ is live, so two keepers don't race to create the same markets.
 ## 2. Web app on Vercel
 
 1. Sign in at https://vercel.com with GitHub (Hobby plan, free).
-2. **Add New → Project**, import `Shield-O-Lana`.
-3. Set **Root Directory** to `apps/web`. Vercel detects Next.js and pnpm.
+2. **Add New → Project**, import `Shield-O-Lana`. Vercel offers a multi-service import; choose **Import single project** on `web`.
+3. **Root Directory** is then `apps/web`. Vercel detects Next.js and pnpm. The `build` script compiles `@shield/sdk` first, and a root pnpm override keeps `uuid` CommonJS for `rpc-websockets`, because Vercel functions cannot `require()` ES modules.
 4. Environment variables (Production):
    - `DEVNET_RPC_URL`: from `.env` (used only by server routes, never sent to the browser)
    - `SHIELD_PROGRAM_ID` = `8dsAqyHQKeVkygeMXTb4FDDgEUWHxM9KdpsJsa8zoTyJ`
