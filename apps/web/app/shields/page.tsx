@@ -2,9 +2,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, useWallet } from "@/lib/wallet";
 import { countdown, explorerTx, localTime, usd, usdc } from "@/lib/format";
+import { TradeSheet, TradeTarget } from "@/components/TradeSheet";
 
 type Row = {
   shield: string;
+  barrierMarket: string;
   direction: "below" | "above";
   strike: number;
   expiryTs: number;
@@ -18,22 +20,25 @@ type Row = {
   poolPrice: number | null;
 };
 
-type State = "Active" | "Touched" | "Claimable" | "Claimed" | "Expired" | "Awaiting resolution";
+type State = "Active" | "Touched" | "Claimable" | "Claimed" | "Expired" | "Awaiting resolution" | "Sold";
 
 function stateOf(r: Row, now: number): State {
+  // The cover was sold back to the pool before it paid.
+  if (r.yes < 0.000001 && !r.claimed && r.status !== "ResolvedNo") return "Sold";
   if (r.status === "ResolvedYes") return r.claimed ? "Claimed" : "Claimable";
   if (r.status === "ResolvedNo") return "Expired";
   if (r.status === "Touched") return now > r.expiryTs ? "Awaiting resolution" : "Touched";
   return now > r.expiryTs ? "Awaiting resolution" : "Active";
 }
 
-const TONE: Record<State, string> = { Active: "live", Touched: "good", Claimable: "good", Claimed: "", Expired: "bad", "Awaiting resolution": "warn" };
+const TONE: Record<State, string> = { Active: "live", Touched: "good", Claimable: "good", Claimed: "", Expired: "bad", "Awaiting resolution": "warn", Sold: "" };
 
 export default function Shields() {
   const w = useWallet();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [now, setNow] = useState(Date.now() / 1000);
   const [busy, setBusy] = useState<string | null>(null);
+  const [sell, setSell] = useState<TradeTarget | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; sig?: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -156,8 +161,14 @@ export default function Shields() {
                         {s === "Claimable" && <>Touched at <span className="mono">{usd(r.touchPrice)}</span></>}
                         {s === "Claimed" && <>Paid out</>}
                         {s === "Expired" && <>SOL did not touch the strike</>}
+                        {s === "Sold" && <>Sold back to the pool before expiry</>}
                       </td>
                       <td className="r">
+                        {(s === "Active" || s === "Touched") && r.expiryTs - now > 30 && (
+                          <button className="small" onClick={() => setSell({ market: r.barrierMarket, direction: r.direction, strike: r.strike, expiryTs: r.expiryTs, sell: { side: "yes", amount: r.yes } })}>
+                            {s === "Touched" ? "Sell now" : "Sell"}
+                          </button>
+                        )}
                         {s === "Claimable" && (
                           <button className="primary small" onClick={() => claim(r)} disabled={busy === r.shield}>
                             {busy === r.shield ? "Claiming…" : `Claim ${usdc(r.yes)}`}
@@ -172,6 +183,7 @@ export default function Shields() {
           )}
         </section>
       </div>
+      {sell && <TradeSheet target={sell} onClose={() => (setSell(null), void load())} onDone={() => void w.refresh()} />}
     </main>
   );
 }

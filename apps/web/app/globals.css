@@ -240,3 +240,6 @@ td .caption { margin-top: 4px; }
 /* Watch address */
 .watch { display: flex; gap: 12px; }
 .watch input { flex: 1; min-width: 0; font-size: 13px; }
+.stats.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 960px) { .stats.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 720px) { .stats.four { grid-template-columns: 1fr; } }

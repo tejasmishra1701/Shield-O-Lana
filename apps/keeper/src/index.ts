@@ -5,8 +5,10 @@ import { Direction, Side, TOUCH_GRACE, Window } from "@shield/sdk";
 import { Keeper } from "./keeper.js";
 import { env } from "./env.js";
 import { fetchPositions } from "./phoenix.js";
+import { Indexer } from "./stats.js";
 
 const keeper = new Keeper();
+const indexer = new Indexer(keeper.chain);
 const TREASURY_DRIP_USDC = 20;
 const TREASURY_FLOOR_USDC = 100;
 const SOL_DRIP = 0.02;
@@ -81,6 +83,19 @@ app.get("/quote", async (c) => {
     return c.json({ error: e.message }, 400);
   }
 });
+
+app.get("/swap-quote", async (c) => {
+  const q = c.req.query();
+  const direction = q.direction as any;
+  if (!["usdcToYes", "usdcToNo", "yesToUsdc", "noToUsdc"].includes(direction)) return c.json({ error: "direction must be usdcToYes|usdcToNo|yesToUsdc|noToUsdc" }, 400);
+  try {
+    return c.json(json(await keeper.swapQuote({ market: String(q.market ?? ""), direction, amount: Number(q.amount) })));
+  } catch (e: any) {
+    return c.json({ error: e.message }, 400);
+  }
+});
+
+app.get("/stats", (c) => c.json(indexer.summary()));
 
 app.get("/positions", async (c) => {
   let wallet: string;
@@ -168,6 +183,7 @@ async function main() {
   every("watcher", 1_000, () => keeper.watchTick());
   every("resolver", 60_000, () => keeper.resolverJob());
   every("ladder", 15 * 60_000, () => keeper.ladderJob());
+  every("indexer", 90_000, async () => keeper.beat("indexer", true, await indexer.run(await keeper.listMarkets())));
 }
 
 main().catch((e) => {

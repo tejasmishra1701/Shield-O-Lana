@@ -118,6 +118,11 @@ export class Chain {
     return (netIn: number) => pmMath.estimateSwapOutput(pool.reserveYes, pool.reserveNo, pool.lEff, netIn, "yes").output as number;
   }
 
+  /** Fee-unaware YES or NO out (raw) for a net USDC in (raw). */
+  buyOutput(pool: PoolView, netIn: number, side: "yes" | "no"): number {
+    return pmMath.estimateSwapOutput(pool.reserveYes, pool.reserveNo, pool.lEff, netIn, side).output as number;
+  }
+
   async balances() {
     const ata = getAssociatedTokenAddressSync(this.mint, this.keeper.publicKey);
     const [sol, usdc, authSol] = await Promise.all([

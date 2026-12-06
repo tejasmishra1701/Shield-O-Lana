@@ -82,6 +82,15 @@ export async function buildBuy(owner: PublicKey, q: { pmMarket: string; barrierM
   return { tx, shield: shield.toBase58() };
 }
 
+/** Any swap on a Shield market: buy YES or NO with USDC, or sell them back. Amounts are raw units from a keeper quote. */
+export async function buildSwap(owner: PublicKey, q: { pmMarket: string; direction: string; amountIn: number; minOutput: number }) {
+  const { pm, authority, mint } = chain();
+  const market = new PublicKey(q.pmMarket);
+  const atas = [mint, pm.yesMint(market) as PublicKey, pm.noMint(market) as PublicKey].map((m) => createAssociatedTokenAccountIdempotentInstruction(owner, getAssociatedTokenAddressSync(m, owner), owner, m));
+  const swap = await pm.ix.swap({ signer: owner, market, direction: q.direction, amountIn: q.amountIn, minOutput: q.minOutput, creatorAuthority: authority });
+  return toUnsigned(owner, [...atas, swap], 1_400_000);
+}
+
 /** claim_winnings + mark_claimed. */
 export async function buildClaim(owner: PublicKey, shield: PublicKey) {
   const { program, pm } = chain();
@@ -105,6 +114,42 @@ export async function balances(owner: PublicKey) {
       .catch(() => 0),
   ]);
   return { sol: sol / 1e9, usdc };
+}
+
+/** claim_winnings for outcome tokens held outside a shield (a NO position, or YES bought on the Markets page). */
+export async function buildClaimMarket(owner: PublicKey, pmMarket: PublicKey) {
+  const { pm, mint } = chain();
+  const claim = await pm.ix.claimWinnings({ signer: owner, market: pmMarket });
+  return toUnsigned(owner, [createAssociatedTokenAccountIdempotentInstruction(owner, getAssociatedTokenAddressSync(mint, owner), owner, mint), claim], 400_000);
+}
+
+/** YES and NO balances the owner holds in every Shield market, minus YES that belongs to a shield. */
+export async function holdingsOf(owner: PublicKey) {
+  const { conn, program, pm } = chain();
+  const markets: any[] = (await keeper("/markets")).body.markets ?? [];
+  const atas = markets.flatMap((m) => {
+    const k = new PublicKey(m.pmMarket);
+    return [getAssociatedTokenAddressSync(pm.yesMint(k), owner), getAssociatedTokenAddressSync(pm.noMint(k), owner)];
+  });
+  const infos: any[] = [];
+  for (let i = 0; i < atas.length; i += 100) infos.push(...(await conn.getMultipleAccountsInfo(atas.slice(i, i + 100))));
+  // SPL token account: the amount is a u64 at offset 64.
+  const amount = (i: number) => (infos[i] ? Number(infos[i].data.readBigUInt64LE(64)) / 1e6 : 0);
+  const shields = await program.account.shield.all([{ memcmp: { offset: 8, bytes: owner.toBase58() } }]);
+  const shielded = new Set(shields.map((r: any) => r.account.barrierMarket.toBase58()));
+  return markets
+    .map((m, i) => ({
+      market: m.address,
+      pmMarket: m.pmMarket,
+      direction: m.direction,
+      strike: m.strike,
+      expiryTs: m.expiryTs,
+      status: m.status,
+      poolPrice: m.poolPrice,
+      yes: shielded.has(m.address) ? 0 : amount(2 * i),
+      no: amount(2 * i + 1),
+    }))
+    .filter((h) => h.yes > 0.000001 || h.no > 0.000001);
 }
 
 const STATUS = ["Open", "Touched", "ResolvedYes", "ResolvedNo"] as const;

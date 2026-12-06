@@ -15,6 +15,10 @@ import {
   initPriceBps,
   ladderStrikes,
   quoteBuy,
+  quoteSell,
+  swapFee,
+  SLIPPAGE,
+  SwapDirection,
   selectStrike,
   sigmaFromCloses,
   toE8,
@@ -250,6 +254,42 @@ export class Keeper {
       coverRaw,
       premium: r.premium / 1e6,
       fee: r.fee / 1e6,
+    };
+  }
+
+  /** A firm quote for any swap on a live Shield market: buy YES or NO with USDC, or sell them back. `amount` is in whole units of the input. */
+  async swapQuote(q: { market: string; direction: SwapDirection; amount: number }) {
+    const m = (await this.listMarkets()).find((x) => x.address === q.market);
+    if (!m) throw new Error("unknown market");
+    if (m.status !== "Open" && m.status !== "Touched") throw new Error("market is resolved");
+    if (m.expiryTs <= now() + QUOTE_LEAD_SECS) throw new Error("market is at expiry");
+    const pool = await this.chain.pool(m.pmMarket, now() + QUOTE_LEAD_SECS);
+    if (!pool || !(pool.lEff > 0)) throw new Error("pool has no liquidity");
+    const amountIn = Math.floor(q.amount * 1e6);
+    if (!(amountIn > 0)) throw new Error("amount must be positive");
+    const side = q.direction === "usdcToYes" || q.direction === "yesToUsdc" ? "yes" : "no";
+    let r: { amountIn: number; fee: number; expectedOutput: number; minOutput: number };
+    if (q.direction === "usdcToYes" || q.direction === "usdcToNo") {
+      const fee = swapFee(amountIn);
+      const out = Math.floor(this.chain.buyOutput(pool, amountIn - fee, side));
+      r = { amountIn, fee, expectedOutput: out, minOutput: Math.floor(out * (1 - SLIPPAGE)) };
+    } else {
+      r = quoteSell({ pool, amountIn, side });
+    }
+    if (!(r.minOutput > 0)) throw new Error("amount is too small for this pool");
+    return {
+      ok: true as const,
+      barrierMarket: m.address,
+      pmMarket: m.pmMarket,
+      direction: q.direction,
+      strike: m.strike,
+      expiry: m.expiryTs,
+      poolPrice: pool.price,
+      ...r,
+      // whole-unit figures for display
+      input: r.amountIn / 1e6,
+      output: r.expectedOutput / 1e6,
+      feeUsdc: r.fee / 1e6,
     };
   }
 

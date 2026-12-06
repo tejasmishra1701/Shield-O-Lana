@@ -1,8 +1,9 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { api } from "@/lib/wallet";
-import { localTime, pct, usd, usdc } from "@/lib/format";
+import { api, useWallet } from "@/lib/wallet";
+import { TradeSheet, TradeTarget } from "@/components/TradeSheet";
+import { explorerTx, localTime, pct, usd, usdc } from "@/lib/format";
 
 type M = {
   address: string;
@@ -20,6 +21,37 @@ type M = {
 export default function Markets() {
   const [data, setData] = useState<{ spot: number; sigma: number; markets: M[] } | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const w = useWallet();
+  const [trade, setTrade] = useState<TradeTarget | null>(null);
+  const [holdings, setHoldings] = useState<Holding[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; sig?: string } | null>(null);
+
+  const loadHoldings = useCallback(async () => {
+    if (!w.address) return;
+    const r = await api<{ holdings: Holding[] }>(`/api/holdings?owner=${w.address}`).catch(() => null);
+    if (r) setHoldings(r.holdings);
+  }, [w.address]);
+  useEffect(() => {
+    void loadHoldings();
+    const t = setInterval(loadHoldings, 20_000);
+    return () => clearInterval(t);
+  }, [loadHoldings]);
+
+  async function claim(h: Holding) {
+    setBusy(h.market);
+    setMsg(null);
+    try {
+      const { tx } = await api<{ tx: string }>("/api/tx/claim-market", { method: "POST", body: JSON.stringify({ owner: w.address, pmMarket: h.pmMarket }) });
+      const sig = await w.signAndSend(tx);
+      setMsg({ ok: true, text: `Claimed ${usdc(h.status === "ResolvedYes" ? h.yes : h.no)}`, sig });
+      await loadHoldings();
+    } catch (e: any) {
+      setMsg({ ok: false, text: e.message });
+    } finally {
+      setBusy(null);
+    }
+  }
 
   useEffect(() => {
     const load = () =>
@@ -75,6 +107,75 @@ export default function Markets() {
           </section>
         )}
 
+        {holdings.length > 0 && (
+          <section className="card">
+            <div className="card-h">
+              <h2>
+                Your trades<span className="count">{holdings.length}</span>
+              </h2>
+            </div>
+            {msg && (
+              <div className={`msg ${msg.ok ? "good" : "bad"}`} style={{ marginTop: 0, marginBottom: 16 }}>
+                {msg.text} {msg.sig && <a href={explorerTx(msg.sig)} target="_blank" rel="noreferrer">View transaction</a>}
+              </div>
+            )}
+            <table>
+              <thead>
+                <tr>
+                  <th>Market</th>
+                  <th className="r">Holding</th>
+                  <th>Status</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {holdings.map((h) => {
+                  const side = h.no > 0.000001 ? "no" : "yes";
+                  const amount = side === "no" ? h.no : h.yes;
+                  const live = h.status === "Open" || h.status === "Touched";
+                  const won = (h.status === "ResolvedYes" && side === "yes") || (h.status === "ResolvedNo" && side === "no");
+                  const value = h.poolPrice != null ? amount * (side === "yes" ? h.poolPrice : 1 - h.poolPrice) : null;
+                  return (
+                    <tr key={h.market + side}>
+                      <td>
+                        <span className="barrier" />
+                        SOL {side === "yes" ? "touches" : "does not touch"} <span className="mono">{usd(h.strike)}</span>
+                        <div className="caption">Expires {localTime(h.expiryTs)}</div>
+                      </td>
+                      <td className="num r">
+                        {amount.toFixed(2)} {side.toUpperCase()}
+                      </td>
+                      <td className="secondary">
+                        {live ? (
+                          <>
+                            <span className="state live">Open</span> · worth <span className="mono">{usdc(value)}</span> now
+                          </>
+                        ) : won ? (
+                          <span className="state good">Won</span>
+                        ) : (
+                          <span className="state bad">Lost</span>
+                        )}
+                      </td>
+                      <td className="r">
+                        {live && h.expiryTs > Date.now() / 1000 + 30 && (
+                          <button className="small" onClick={() => setTrade({ market: h.market, direction: h.direction, strike: h.strike, expiryTs: h.expiryTs, sell: { side, amount } })}>
+                            Sell
+                          </button>
+                        )}
+                        {won && (
+                          <button className="primary small" onClick={() => claim(h)} disabled={busy === h.market}>
+                            {busy === h.market ? "Claiming…" : `Claim ${usdc(amount)}`}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </section>
+        )}
+
         {groups.map((exp) => {
           const ms = live.filter((m) => m.expiryTs === exp).sort((a, b) => b.strike - a.strike);
           return (
@@ -92,6 +193,7 @@ export default function Markets() {
                     <th className="r">YES price vs fair</th>
                     <th className="r">Shields</th>
                     <th>Status</th>
+                    <th />
                   </tr>
                 </thead>
                 <tbody>
@@ -109,6 +211,13 @@ export default function Markets() {
                       </td>
                       <td className="num r secondary">{m.shieldCount > 0 ? `${m.shieldCount} · ${usdc(m.totalCover)}` : "—"}</td>
                       <td>{m.status === "Touched" ? <span className="state good">Touched at {usd(m.touchPrice)}</span> : <span className="state live">Open</span>}</td>
+                      <td className="r">
+                        {m.status === "Open" && (
+                          <button className="small" onClick={() => setTrade({ market: m.address, direction: m.direction, strike: m.strike, expiryTs: m.expiryTs })}>
+                            Trade
+                          </button>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -117,9 +226,12 @@ export default function Markets() {
           );
         })}
       </div>
+      {trade && <TradeSheet target={trade} onClose={() => (setTrade(null), void loadHoldings())} onDone={() => void w.refresh()} />}
     </main>
   );
 }
+
+type Holding = { market: string; pmMarket: string; direction: "below" | "above"; strike: number; expiryTs: number; status: string; poolPrice: number | null; yes: number; no: number };
 
 function Odds({ pool, fair }: { pool: number | null; fair: number | null }) {
   return (

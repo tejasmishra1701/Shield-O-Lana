@@ -10,6 +10,7 @@ const LINKS = [
   ["/", "Positions"],
   ["/shields", "My Shields"],
   ["/markets", "Markets"],
+  ["/stats", "Stats"],
 ] as const;
 
 export function TopBar() {
