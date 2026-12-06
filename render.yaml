@@ -1,0 +1,36 @@
+# Render Blueprint for the Shield keeper (free web service).
+# Free services sleep after 15 minutes without inbound traffic; an external pinger
+# (cron-job.org, every 10 min, GET /health) keeps the watcher running. See docs/DEPLOY.md.
+services:
+  - type: web
+    name: shield-keeper
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @shield/sdk build && pnpm --filter @shield/keeper build
+    startCommand: node apps/keeper/dist/index.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: ENABLE_DEMO_EXPIRY
+        value: "true"
+      - key: PM_AMM_PROGRAM_ID
+        value: GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y
+      - key: COLLATERAL_MINT
+        value: 3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ
+      - key: SHIELD_PROGRAM_ID
+        value: 8dsAqyHQKeVkygeMXTb4FDDgEUWHxM9KdpsJsa8zoTyJ
+      - key: HERMES_URL
+        value: https://hermes.pyth.network
+      - key: PHOENIX_API_URL
+        value: https://perp-api.phoenix.trade
+      # Secrets: entered in the Render dashboard, never committed.
+      - key: DEVNET_RPC_URL
+        sync: false
+      - key: MAINNET_RPC_URL
+        sync: false
+      - key: PYTH_API_KEY
+        sync: false
+      - key: KEEPER_KEYPAIR
+        sync: false

@@ -4,6 +4,7 @@ import { buildBuy, keeper } from "@/lib/server";
 import { fail, ok } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60; // sends confirm on-chain; creating a market takes ~10 s
 // Re-quotes server-side so the transaction always matches a fresh keeper quote.
 export async function POST(req: NextRequest) {
   try {
