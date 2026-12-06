@@ -4,13 +4,32 @@
     {
       "name": "keeper",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["--filter", "@shield/keeper", "exec", "tsx", "src/index.ts"],
+      "runtimeArgs": [
+        "--filter",
+        "@shield/keeper",
+        "exec",
+        "tsx",
+        "src/index.ts"
+      ],
       "port": 8787
     },
     {
       "name": "web",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["--filter", "@shield/web", "dev"],
+      "runtimeArgs": [
+        "--filter",
+        "@shield/web",
+        "dev"
+      ],
+      "port": 3000
+    },
+    {
+      "name": "web-hosted-keeper",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "-e",
+        "process.env.KEEPER_URL=\"https://shield-keeper.onrender.com\";require(\"child_process\").spawn(\"pnpm\",[\"--filter\",\"@shield/web\",\"dev\"],{stdio:\"inherit\",shell:true})"
+      ],
       "port": 3000
     }
   ]

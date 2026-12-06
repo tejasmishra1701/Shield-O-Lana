@@ -97,6 +97,20 @@ app.get("/swap-quote", async (c) => {
 
 app.get("/stats", (c) => c.json(indexer.summary()));
 
+app.get("/replay", async (c) => {
+  const side = c.req.query("side") as Side;
+  const leverage = Number(c.req.query("leverage"));
+  const cover = Number(c.req.query("cover") ?? 100);
+  if (!["long", "short"].includes(side)) return c.json({ error: "side must be long or short" }, 400);
+  if (!(leverage >= 2 && leverage <= 100)) return c.json({ error: "leverage must be between 2 and 100" }, 400);
+  if (!(cover > 0 && cover <= 1_000_000)) return c.json({ error: "cover must be positive" }, 400);
+  try {
+    return c.json(json(await keeper.replay({ side, leverage, cover })));
+  } catch (e: any) {
+    return c.json({ error: String(e?.message ?? e).slice(0, 200) }, 502);
+  }
+});
+
 app.get("/positions", async (c) => {
   let wallet: string;
   try {

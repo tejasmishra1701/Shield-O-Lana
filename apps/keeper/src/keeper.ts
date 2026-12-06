@@ -16,6 +16,8 @@ import {
   ladderStrikes,
   quoteBuy,
   quoteSell,
+  replay,
+  type Candle,
   swapFee,
   SLIPPAGE,
   SwapDirection,
@@ -79,6 +81,35 @@ export class Keeper {
       this.sigma = { value: FALLBACK_SIGMA, at: Date.now() - 25 * 60_000, source: `fallback (${e.message})` };
     }
     return this.sigma.value;
+  }
+
+  private candleCache: { at: number; rows: Candle[] } = { at: 0, rows: [] };
+  /** 15 days of hourly SOL mark-price candles from Phoenix (mainnet, read-only), cached 10 min. */
+  async candles(): Promise<Candle[]> {
+    if (Date.now() - this.candleCache.at < 10 * 60_000) return this.candleCache.rows;
+    const { createPhoenixClient } = require("@ellipsis-labs/rise");
+    const c = createPhoenixClient({ apiUrl: env.phoenixApiUrl(), rpcUrl: env.mainnetRpc(), exchangeMetadata: { stream: false } });
+    const to = Date.now();
+    const r = await c.api.candles().getCandlesV2("SOL", { timeframe: "1h", from: to - 15 * 86_400_000, to, limit: 400 });
+    const rows: Candle[] = (r.bars ?? []).map((b: any) => ({
+      time: Math.floor(Number(b.time) / 1000),
+      open: Number(b.markOpen ?? b.open),
+      high: Number(b.markHigh ?? b.high),
+      low: Number(b.markLow ?? b.low),
+      close: Number(b.markClose ?? b.close),
+    }));
+    if (rows.length < 48) throw new Error(`only ${rows.length} candles`);
+    this.candleCache = { at: Date.now(), rows };
+    return rows;
+  }
+
+  /** "Would Shield have paid?": the last 7 complete UTC days for a position opened at each day's first price. */
+  async replay(a: { side: Side; leverage: number; cover: number }) {
+    const candles = await this.candles();
+    const r = replay(candles, { ...a, days: 7 });
+    const from = r.days.length ? r.days[0].start : 0;
+    const to = r.days.length ? r.days[r.days.length - 1].start + 86_400 : 0;
+    return { ...a, source: "Phoenix SOL mark price, 1h candles", ...r, candles: candles.filter((c) => c.time >= from && c.time < to) };
   }
 
   sigmaInfo() {

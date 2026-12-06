@@ -243,3 +243,15 @@ td .caption { margin-top: 4px; }
 .stats.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (max-width: 960px) { .stats.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 720px) { .stats.four { grid-template-columns: 1fr; } }
+
+/* Replay */
+.replay-controls { display: flex; flex-wrap: wrap; gap: 24px; margin-bottom: 20px; }
+.replay-controls label { display: flex; align-items: center; gap: 12px; font-size: 13px; }
+
+.chart .band { fill: rgba(237, 237, 237, 0.07); }
+.chart .strike { stroke: var(--accent); stroke-width: 1.5; }
+.chart .liq { stroke: var(--bad); stroke-width: 1; stroke-dasharray: 3 4; opacity: 0.8; }
+.legend .l-strike { width: 16px; height: 0; border-top: 1.5px solid var(--accent); }
+.legend .l-liq { width: 16px; height: 0; border-top: 1px dashed var(--bad); }
+.stats.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 720px) { .stats.two { grid-template-columns: 1fr; } }
