@@ -8,3 +8,4 @@ export * from "./swap.js";
 export * from "./replay.js";
 export * from "./rebalance.js";
 export * from "./lp.js";
+export * from "./alerts.js";

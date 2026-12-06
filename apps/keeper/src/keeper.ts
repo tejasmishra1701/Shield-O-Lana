@@ -73,6 +73,11 @@ export class Keeper {
   private backfilled = new Set<string>();
   private rebalanceBudget = new HourlyBudget(REBALANCE_BUDGET, REBALANCE_TOTAL_BUDGET);
 
+  constructor() {
+    // The caps live in memory. A restart must not hand the rebalancer a fresh hour, so the hour it starts in counts as spent.
+    this.rebalanceBudget.spend("restart", REBALANCE_TOTAL_BUDGET, now());
+  }
+
   beat(job: string, ok: boolean, note?: string) {
     this.heartbeats[job] = { at: now(), ok, note };
   }

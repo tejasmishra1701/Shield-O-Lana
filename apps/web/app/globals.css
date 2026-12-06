@@ -292,3 +292,47 @@ a.button:hover { border-color: rgba(237, 237, 237, 0.24); }
 .wmenu-empty { font-size: 13px; color: var(--text-2); padding: 4px 12px 10px; max-width: 280px; white-space: normal; }
 
 a.button.small { height: 32px; padding: 0 12px; font-size: 13px; }
+
+/* Shield alerts: cards in the lower left, clear of the wallet toast on the right. */
+.alerts { position: fixed; left: 24px; bottom: 24px; z-index: 20; display: flex; flex-direction: column; gap: 8px; width: min(380px, calc(100vw - 48px)); }
+.alert { display: flex; gap: 12px; align-items: flex-start; padding: 12px 16px; background: var(--raised); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); font-size: 13px; animation: rise 300ms var(--ease); }
+.alert a { display: flex; flex-direction: column; gap: 4px; color: var(--text); text-decoration: none; min-width: 0; }
+.alert a span { color: var(--muted); }
+.alert button { margin-left: auto; flex: none; }
+.alert.touched { border-color: var(--good); }
+.alert.expiring { border-color: var(--warn); }
+
+/* Docs */
+.docs { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 32px; align-items: start; }
+.docs-nav { position: sticky; top: 24px; display: flex; flex-direction: column; gap: 4px; }
+.docs-nav a { color: var(--text-2); text-decoration: none; font-size: 13px; padding: 6px 0; }
+.docs-nav a:hover { color: var(--text); }
+.prose { scroll-margin-top: 24px; }
+.prose h2 { margin-bottom: 12px; }
+.prose p, .prose li { color: var(--text-2); max-width: 44rem; line-height: 24px; }
+.prose p { margin: 0 0 12px; }
+.prose p:last-child { margin-bottom: 0; }
+.prose ul { margin: 0 0 12px; padding-left: 20px; }
+.prose .kv .v { overflow-wrap: anywhere; font-size: 12px; }
+@media (max-width: 860px) {
+  .docs { grid-template-columns: 1fr; gap: 16px; }
+  .docs-nav { position: static; flex-direction: row; flex-wrap: wrap; gap: 4px 16px; }
+}
+
+/* Top bar on narrow screens: the nav scrolls sideways on one line, the wallet row keeps its actions in view. */
+.nav a { white-space: nowrap; }
+@media (max-width: 1100px) {
+  .top { height: auto; flex-wrap: wrap; gap: 12px 24px; padding: 12px 24px; }
+  .nav { order: 3; width: 100%; overflow-x: auto; scrollbar-width: none; margin: 0 -8px; padding: 0 8px; }
+  .nav::-webkit-scrollbar { display: none; }
+}
+@media (max-width: 720px) {
+  .top { padding: 12px 16px; }
+  .wallet { order: 2; gap: 8px 12px; flex-wrap: wrap; min-width: 0; }
+  .wallet .addr .tag { display: none; }
+  .wallet .actions { margin-left: auto; }
+  .alerts { left: 16px; bottom: 16px; width: calc(100vw - 32px); }
+  .toast { left: 16px; right: 16px; bottom: 16px; max-width: none; }
+  .card:has(table) { overflow-x: auto; }
+  .card table { min-width: 560px; }
+}

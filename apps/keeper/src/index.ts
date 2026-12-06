@@ -253,7 +253,7 @@ async function main() {
   every("ladder", 15 * 60_000, () => keeper.ladderJob());
   every("rebalancer", 5 * 60_000, () => keeper.rebalancerJob());
   // The treasury refills itself from the pm-AMM devnet faucet (1,000 mUSDC per wallet per hour) when it runs low.
-  every("treasury", 20 * 60_000, async () => {
+  every("treasury", 5 * 60_000, async () => {
     const bal = await keeper.chain.balances();
     if (bal.musdc >= TREASURY_REFILL_BELOW_USDC) return keeper.beat("treasury", true, `holds ${bal.musdc.toFixed(2)}`);
     const r = await fetch(PM_AMM_FAUCET, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ wallet: keeper.chain.keeper.publicKey.toBase58() }) });

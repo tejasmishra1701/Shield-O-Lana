@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Droplet, LogOut, RotateCcw, Shield, Wallet, X } from "lucide-react";
 import { useWallet } from "@/lib/wallet";
 import { short } from "@/lib/format";
+import { Alerts } from "@/components/Alerts";
 
 const LINKS = [
   ["/", "Positions"],
@@ -13,6 +14,7 @@ const LINKS = [
   ["/earn", "Earn"],
   ["/replay", "Replay"],
   ["/stats", "Stats"],
+  ["/docs", "Docs"],
 ] as const;
 
 export function TopBar() {
@@ -117,6 +119,7 @@ export function TopBar() {
                 <b>{w.sol == null ? "…" : w.sol.toFixed(3)}</b> SOL
               </span>
               <span className="actions">
+                <Alerts />
                 <button className="small" onClick={faucet} disabled={busy}>
                   <Droplet size={16} strokeWidth={1.5} />
                   {busy ? "Funding…" : "Faucet"}
