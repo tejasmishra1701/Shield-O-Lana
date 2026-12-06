@@ -1,0 +1,89 @@
+# Spikes
+
+One entry per spike from SPEC Section 6: question, result, date. Add an entry
+when a fact is confirmed or a fallback is applied.
+
+## Toolchain (M0 setup) — 2026-12-06
+
+- Solana/Anchor run in WSL Ubuntu 24.04: solana-cli **4.5.0-rc.1** (Agave, matches devnet), anchor-cli 1.1.2 (avm), Rust 1.95, platform-tools v1.57.
+- TypeScript runs on Windows: Node 22.23, pnpm 10.34.9. `target/` is a symlink into WSL (`~/shield-target`) so cargo builds avoid the slow /mnt/d filesystem; Windows cannot follow it, so copy the IDL out after a build.
+- Keeper wallet (also treasury): `4p5cyZbcyMTJTdivU3bTDRJvRKkXWDN89Hn7tDuiTNow`, key at WSL `~/.config/solana/shield-keeper.json`.
+- Shield program id: `8dsAqyHQKeVkygeMXTb4FDDgEUWHxM9KdpsJsa8zoTyJ` (keypair backed up at WSL `~/.config/solana/shield-program.json`).
+- RPC: Helius devnet/mainnet URLs in `.env`; the Solana CLI config points at the Helius devnet URL.
+- Devnet RPC faucet is closed ("Request test SOL at https://faucet.solana.com"); devnet SOL comes from faucet.solana.com (GitHub sign-in, human task).
+
+## Devnet deploys need SBPF v3 — 2026-12-06
+
+- Devnet (Agave 4.5.0-rc.1) has **SIMD-0500 "Disable deployment of SBPF v0, v1 and v2 programs"** active (epoch 1224) and SBPF v3 enabled. Existing v0 programs (pm-AMM, Pyth receiver) still execute; new deploys must be v3. solana-cli 3.1 cannot see these features; 4.4.2 cannot parse v3 ELF headers.
+- Working recipe:
+  1. `cargo-build-sbf --tools-version v1.57 --arch v3 --manifest-path programs/shield/Cargo.toml --sbf-out-dir target/deploy` (`anchor build -- --arch v3` fails: anchor passes its own `--tools-version`, and the rustup `solana` toolchain still points at v1.52 without a v3 sysroot).
+  2. `anchor idl build -p shield -o target/idl/shield.json`, then copy it to `packages/sdk/src/idl/`.
+  3. `solana program deploy target/deploy/shield.so --program-id target/deploy/shield-keypair.json` with solana-cli 4.5.0-rc.1.
+- First deploy: slot 530115548, tx `5VkjbgTKwsA2sJ2xKjDtfSZGy5BEQANLxXihBpKyifREzHgL8vvJpLwWSKupsuuddvyggb49dKQYqHxuwATKYa9X`; 122 KB, 0.315 SOL rent.
+- platform-tools downloads hit GitHub API rate limits; download the release tarball directly into `~/.cache/solana/vX.YY/platform-tools/`.
+- Mainnet still runs older Agave; this recipe is for devnet only.
+
+## pm-AMM source of truth — 2026-12-06
+
+- Official SDK `@pm-amm/sdk@0.2.0` bundles the IDL for `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y` (34 instructions). Copied to `idls/pm_amm.json` for `declare_program!`.
+- github.com/Mattdgn/pm-amm (main) is an older version with a different program id and only 11 instructions; do not use its IDL.
+- SDK peer deps: `@anchor-lang/core ^1.0.1`, `@solana/web3.js ^1.98.4`, `@solana/spl-token ^0.4.14`.
+- `initialize_market`: `authority` is **writable + signer** and pays rent (market, two mints, vault, two Metaplex metadata accounts). Our Authority PDA must hold SOL and sign via `invoke_signed`.
+- `resolve_market`: accounts `signer` (signer) + `market` (writable) only.
+- `swap` accounts include `dao_usdc` and `creator_usdc` (fee split 50/50; creator = market.authority).
+
+## S1 — Anchor/Solana versions; Pyth SDK builds beside them
+
+- pm-AMM: Anchor 1.0.x (repo Anchor.toml: anchor 1.0.1, solana 3.0.14; SDK peer `@anchor-lang/core ^1.0.1`).
+- `pyth-solana-receiver-sdk 2.0.0` requires `anchor-lang ^1.0.2`.
+- Decision: pin anchor-cli 1.1.2 and `anchor-lang = "=1.1.2"`. The pm-AMM is reached through `declare_program!` from its IDL, not a crate dependency, so its exact Anchor version does not constrain ours.
+- Result: PASS — 2026-12-06. `anchor build` succeeds with `anchor-lang =1.1.2`, `pyth-solana-receiver-sdk 2.0.0` and `declare_program!(pm_amm)` from `idls/pm_amm.json`; `shield.so` is 92 KB (deploy rent ≈ 0.24 SOL, plus a same-size buffer during deploy).
+- First build downloads platform-tools v1.52 (~1.6 GB). If it times out, run `cargo-build-sbf --install-only` first. Clean build ≈ 7 min.
+- After each build, copy `target/idl/shield.json` to `packages/sdk/src/idl/shield.json` (Windows cannot follow the `target` symlink).
+
+## S2 — pm-AMM lifecycle with a PDA authority; CPI compute cost
+
+- PENDING: blocked on devnet SOL.
+
+## S3 — Pyth posts on devnet
+
+- Devnet program accounts exist and are executable: receiver `rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ`, wormhole `HDwcJBJXjL9FpJ7UBsYBtaDjsBUhuLCUYoz3zr8SWWaQ`.
+- **New blocker:** `https://hermes.pyth.network` returns `401 unauthorized` for `/v2/updates/price/latest` and `/v2/updates/price/{publish_time}` without a key (Pyth change dated 2026-08-26 in several public PRs). Key goes in `Authorization: Bearer <key>`; `@pythnetwork/hermes-client` 2.1.0 accepts `{ headers }`. Free key source: Pyth Terminal account at app.pyth.com (unconfirmed that it covers Hermes historical updates). `scripts/lib/env.ts` `hermes()` sends `PYTH_API_KEY` when set.
+- Free Pyth Terminal API key works: Hermes returns 200 for latest and historical (`/v2/updates/price/{t}`) with `Authorization: Bearer <PYTH_API_KEY>`.
+- **PASS — 2026-12-06.** `scripts/spike-s3-pyth.ts` posted a latest and a 10-minute-old SOL/USD update via `addPostPriceUpdates` (non-atomic) and `shield.spike_log_price` read both on-chain:
+  - latest: price 6119585503, conf 2751097, expo −8, publish_time 1796563153, level Full — tx `chsQdAGvqQcWSoEXecQce2EJs7y1TFw4E2adkuUP8qu84Zoiu9kmt6EQKGtzRD8nM8AeEeWyT1HjHYUirFhB1By`
+  - 10-min-old: price 6151612227, expo −8, publish_time 1796562560, level Full — tx `5xr45PXPzpz1QMy6PcqK5jZxc1Pq59kEvW8XL4gqn1MtrMRuBUZ5xTFUnM45ZASyMaQLJF8ZbRQX91ArhRh78uKi`
+  - Feed id bytes = `ef0d8b6f…c280b56d`, matching SPEC. Receiver program id on devnet = `rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ`.
+- Posting takes 2 transactions per update (VAA + update/consumer); `closeUpdateAccounts: true` recovers rent.
+- JS gotcha: the Pyth receiver pulls `@coral-xyz/anchor@0.29` → old `@solana/web3.js`; root `package.json` pins `pnpm.overrides["@solana/web3.js"] = "^1.98.4"`. Scripts must `process.exit()` at the end (open websockets keep Node alive).
+
+## S4 — swap + record_shield in one transaction?
+
+- PENDING: blocked on devnet SOL. SDK `CU.HEAVY` = 1,400,000 (what `send.swap` requests).
+
+## S5 — Phoenix reads — PASS — 2026-12-06
+
+- `client.api.traders().getTraderStateSnapshot(wallet)` returns all subaccounts with `basePositionLots` and `entryPriceUsd`.
+- `client.rpc.hawkeye.viewLiquidationPrice({ authority, traderPdaIndex: 0, traderSubaccountIndex, symbol })` returns `liquidationPriceTicks`, `markPriceTicks`, `status: "found"`.
+- Subaccount 0 = cross; 1+ = isolated (one position each). Query each subaccount listed in the snapshot.
+- SOL units: tickSize 100, baseLotsDecimals 2, quote lot $0.000001 → `USD = ticks × tickSize × 10^baseLotsDecimals / 1e6` (1 tick = $0.01); size SOL = lots / 100. SDK helper `ticksToUsdWithMarketParams`.
+- Phoenix has no devnet (llms-full.txt never mentions devnet/testnet). Mainnet read-only, as planned.
+- Mark price = median of (spot oracle + smoothed basis, Phoenix book median of bid/ask/last, weighted median of external perp prices). Not Pyth. BASIS_BUFFER 0.25% is unmeasured against Pyth; revisit once Hermes access works.
+- Evidence: 4 mainnet positions; Hawkeye liquidation price equals Phoenix API `margin.positions.SOL.liquidationPrice` (0.000% diff), re-run 2026-12-06 on `3ctHNWw9NtU2Vwnx2fAhLpcgHHqjEV4nY9BQvxSrtuFr` (short 374.59 SOL, liq 149.86 both). Compared against Phoenix's API, not its web UI.
+- `@ellipsis-labs/rise` 0.13.0 is ESM-only; static import works from the CJS scripts package under tsx on Node 22.
+- Finding wallets: no leaderboard endpoint; resolve signers of `/v1/trades/SOL/fills` transactions. Script: `scripts/spike-s5-phoenix.ts <wallet> [SYMBOL]`.
+- Note: SOL trades near $62 today, not the $150 in SPEC's worked example; test vectors stay as written.
+
+## S6 — LP holdings after a 5% first deposit
+
+- PENDING: blocked on devnet SOL.
+
+## S7 — Helius webhook on devnet
+
+- **PASS — 2026-12-06.** Webhook `647e008a-82f5-4d95-b08c-fba85de6b29f` (type `rawDevnet`, accountAddresses = [Shield program], created via `POST https://api.helius.xyz/v0/webhooks`; the `api-devnet` host returns 404) delivered the deploy tx and both S3 txs to a webhook.site inbox within seconds of confirmation. Payload = array of raw transactions (`transaction.signatures`, `slot`, `meta`).
+- Before M5: repoint the webhook URL to the hosted keeper's `/webhooks/helius` (PUT `/v0/webhooks/{id}`).
+
+## S8 — treasury mUSDC
+
+- No paid outreach (zero budget; Telegram messaging costs money). Fallback applied: `SEED_USDC = 50`; claim the pm-AMM faucet (1,000 mUSDC per wallet per hour).
+- Keeper holds 1,000 mUSDC (faucet claim 2026-12-06). Criterion (≥ 2,000) needs one more hourly claim.

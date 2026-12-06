@@ -1,0 +1,21 @@
+[package]
+name = "shield"
+version = "0.1.0"
+description = "Shield: barrier markets on the pm-AMM, resolved from Pyth prices"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "shield"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build"]
+
+[dependencies]
+anchor-lang = "=1.1.2"
+pyth-solana-receiver-sdk = "2.0.0"
