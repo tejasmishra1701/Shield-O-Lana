@@ -1,0 +1,17 @@
+import { NextRequest } from "next/server";
+import { keeper } from "@/lib/server";
+import { fail, ok } from "@/lib/http";
+
+export const dynamic = "force-dynamic";
+export async function POST(req: NextRequest) {
+  try {
+    const r = await keeper("/markets/ensure", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-forwarded-for": req.headers.get("x-forwarded-for") ?? "web" },
+      body: JSON.stringify(await req.json()),
+    });
+    return ok(r.body, r.status);
+  } catch (e) {
+    return fail(e, 502);
+  }
+}

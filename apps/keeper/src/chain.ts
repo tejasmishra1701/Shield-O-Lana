@@ -14,7 +14,7 @@ import {
   Transaction,
   TransactionInstruction,
 } from "@solana/web3.js";
-import { TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, createTransferInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { Direction, DIRECTION_CODE, PYTH_FEED_ID, STATUS, Status, authorityPda, barrierPda, configPda, fromE8 } from "@shield/sdk";
 import { devnet, env, repoRoot, require } from "./env.js";
 import { PoolView, poolFromMarket } from "./pool.js";
@@ -138,6 +138,27 @@ export class Chain {
   }
 
   // ---------- writes ----------
+
+  /** Treasury -> wallet mUSDC, refused when the treasury would drop below `floor`. */
+  async sendUsdc(to: PublicKey, amountUsdc: number, floor: number): Promise<string> {
+    const bal = await this.balances();
+    if (bal.musdc - amountUsdc < floor) throw new Error(`treasury low (${bal.musdc.toFixed(2)} mUSDC)`);
+    const p = this.keeper.publicKey;
+    const toAta = getAssociatedTokenAddressSync(this.mint, to);
+    return this.send(
+      [
+        createAssociatedTokenAccountIdempotentInstruction(p, toAta, to, this.mint),
+        createTransferInstruction(getAssociatedTokenAddressSync(this.mint, p), toAta, p, Math.round(amountUsdc * 1e6)),
+      ],
+      100_000,
+    );
+  }
+
+  /** Tops a wallet up to `amount` SOL when it holds less than half of that. */
+  async sendSolIfLow(to: PublicKey, amount: number): Promise<string | null> {
+    if ((await this.conn.getBalance(to)) >= (amount / 2) * LAMPORTS_PER_SOL) return null;
+    return this.send([SystemProgram.transfer({ fromPubkey: this.keeper.publicKey, toPubkey: to, lamports: Math.round(amount * LAMPORTS_PER_SOL) })], 50_000);
+  }
 
   /** Helius priority-fee estimate (micro-lamports per CU), with a fallback. */
   async priorityFee(): Promise<number> {
@@ -267,8 +288,9 @@ export class Chain {
     const noMint: PublicKey = this.pm.noMint(market);
     const atas = [yesMint, noMint].map((m) => createAssociatedTokenAccountIdempotentInstruction(p, getAssociatedTokenAddressSync(m, p), p, m));
     const ixs: TransactionInstruction[] = [...atas];
-    if (BigInt(lp.shares.toString()) > 0n) ixs.push(await this.pm.ix.withdrawLiquidity({ signer: p, market, sharesToBurn: lp.shares }));
+    // Residuals before withdraw: withdrawing every share closes the LpPosition account.
     ixs.push(await this.pm.ix.claimLpResiduals({ signer: p, market }));
+    if (BigInt(lp.shares.toString()) > 0n) ixs.push(await this.pm.ix.withdrawLiquidity({ signer: p, market, sharesToBurn: lp.shares }));
     ixs.push(await this.pm.ix.claimWinnings({ signer: p, market }));
     try {
       return await this.send(ixs, 600_000);

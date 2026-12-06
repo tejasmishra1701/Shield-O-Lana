@@ -6,6 +6,9 @@ import { Keeper } from "./keeper.js";
 import { env } from "./env.js";
 
 const keeper = new Keeper();
+const TREASURY_DRIP_USDC = 20;
+const TREASURY_FLOOR_USDC = 100;
+const SOL_DRIP = 0.02;
 const app = new Hono();
 const startedAt = Date.now();
 const json = (x: unknown) => JSON.parse(JSON.stringify(x, (_k, v) => (typeof v === "bigint" ? v.toString() : v)));
@@ -35,6 +38,7 @@ function every(name: string, ms: number, fn: () => Promise<void>) {
 app.get("/health", async (c) =>
   c.json({
     ok: true,
+    demo: env.demoEnabled(),
     uptimeSecs: Math.round((Date.now() - startedAt) / 1000),
     jobs: keeper.heartbeats,
     sigma: keeper.sigmaInfo(),
@@ -100,19 +104,41 @@ app.post("/markets/ensure", async (c) => {
   }
 });
 
+const faucetHits = new Map<string, number>();
 app.post("/faucet", async (c) => {
   const b = await c.req.json().catch(() => ({}));
+  let wallet: PublicKey;
   try {
-    new PublicKey(b.wallet);
+    wallet = new PublicKey(b.wallet);
   } catch {
     return c.json({ error: "wallet must be a base58 public key" }, 400);
   }
+  const key = wallet.toBase58();
+  if (Date.now() - (faucetHits.get(key) ?? 0) < 3_600_000) return c.json({ error: "this wallet was funded in the last hour" }, 429);
+  faucetHits.set(key, Date.now());
+  const out: Record<string, unknown> = {};
+  // mUSDC: the pm-AMM faucet first; when it is capped, a small drip from the treasury.
   const r = await fetch("https://pm-amm-devnet.vercel.app/api/faucet", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ wallet: b.wallet }),
-  });
-  return c.json(await r.json().catch(() => ({ error: `faucet returned ${r.status}` })), r.status as any);
+    body: JSON.stringify({ wallet: key }),
+  }).catch(() => null);
+  const body: any = r ? await r.json().catch(() => ({})) : {};
+  if (r?.ok && !body.error) out.musdc = { source: "pm-amm faucet", ...body };
+  else {
+    try {
+      out.musdc = { source: "treasury", amount: TREASURY_DRIP_USDC, sig: await keeper.chain.sendUsdc(wallet, TREASURY_DRIP_USDC, TREASURY_FLOOR_USDC) };
+    } catch (e: any) {
+      out.musdc = { error: `pm-AMM faucet: ${body.error ?? r?.status}; treasury: ${e.message}` };
+    }
+  }
+  // SOL for fees and account rent.
+  try {
+    out.sol = { amount: SOL_DRIP, sig: await keeper.chain.sendSolIfLow(wallet, SOL_DRIP) };
+  } catch (e: any) {
+    out.sol = { error: e.message };
+  }
+  return c.json(out);
 });
 
 // ---------- start ----------

@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "keeper",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@shield/keeper", "exec", "tsx", "src/index.ts"],
+      "port": 8787
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@shield/web", "dev"],
+      "port": 3000
+    }
+  ]
+}

@@ -22,6 +22,7 @@ import {
   weekExpiry,
 } from "@shield/sdk";
 import { BarrierView, Chain, LatestPrice } from "./chain.js";
+import { missingLadderPoints } from "./ladder.js";
 import { env, require } from "./env.js";
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -144,9 +145,7 @@ export class Keeper {
     ] as const) {
       const expiryTs = this.expiryFor(window);
       const sameExpiry = markets.filter((m) => m.expiryTs === expiryTs);
-      for (const t of ladderStrikes("SOL", spot, [...ladder.below, ...ladder.above])) {
-        // A ladder point is covered by any market within 1% of it (spot drifts between runs).
-        if (sameExpiry.some((m) => m.direction === t.direction && Math.abs(m.strike - t.strike) / t.strike < 0.01)) continue;
+      for (const t of missingLadderPoints(sameExpiry, ladderStrikes("SOL", spot, [...ladder.below, ...ladder.above]))) {
         try {
           const r = await this.ensure({ ...t, expiryTs, window, tag: "ladder" });
           if (r.created) created++;

@@ -9,7 +9,8 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./idl/shield.json": "./src/idl/shield.json"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

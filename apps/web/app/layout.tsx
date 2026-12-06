@@ -1,11 +1,17 @@
-export const metadata = { title: "Shield", description: "Leverage that survives the wick." };
+import "./globals.css";
+import { WalletProvider } from "@/lib/wallet";
+import { TopBar } from "@/components/TopBar";
+
+export const metadata = { title: "Shield", description: "Liquidation protection for perp traders, priced by a pm-AMM and settled by Pyth." };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body>
-        <div>Devnet play money. Phoenix positions are live mainnet data.</div>
-        {children}
+        <WalletProvider>
+          <TopBar />
+          {children}
+        </WalletProvider>
       </body>
     </html>
   );
