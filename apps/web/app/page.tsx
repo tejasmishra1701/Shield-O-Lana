@@ -1,10 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Side, estimateLiquidation } from "@shield/sdk";
+import { ArrowDownRight, ArrowUpRight, Plus } from "lucide-react";
+import { Side, estimateLiquidation, selectStrike } from "@shield/sdk";
 import { ManualPosition, loadPositions, savePositions } from "@/lib/positions";
 import { api } from "@/lib/wallet";
 import { pct, usd, usdc } from "@/lib/format";
 import { ShieldSheet } from "@/components/ShieldSheet";
+import { Rail } from "@/components/Rail";
 
 const DEMO = process.env.NEXT_PUBLIC_ENABLE_DEMO === "true";
 
@@ -31,60 +33,78 @@ export default function Positions() {
 
   return (
     <main>
-      <h1>Positions</h1>
-      <p className="sub">
-        SOL {spot ? usd(spot) : "…"}. Enter a position from any venue, then shield it at its liquidation price.
-      </p>
-      <ManualForm spot={spot} onAdd={(p) => update([p, ...positions])} />
-      <div className="card">
-        <h2>Your positions</h2>
-        {positions.length === 0 ? (
-          <p className="muted">No positions yet. Add one above.</p>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Side</th>
-                <th>Entry</th>
-                <th>Leverage</th>
-                <th>Margin</th>
-                <th>Liquidation</th>
-                <th>Distance</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {positions.map((p) => {
-                const dist = spot ? (p.side === "long" ? (spot - p.liq) / spot : (p.liq - spot) / spot) : null;
-                return (
-                  <tr key={p.id}>
-                    <td>
-                      <span className={`pill ${p.side === "long" ? "good" : "warn"}`}>
-                        SOL {p.side}
-                      </span>
-                    </td>
-                    <td className="num">{usd(p.entry)}</td>
-                    <td className="num">{p.leverage}x</td>
-                    <td className="num">{usdc(p.margin)}</td>
-                    <td className="num">{usd(p.liq)}</td>
-                    <td className={`num ${dist != null && dist < 0 ? "bad" : ""}`}>{pct(dist, 2)}</td>
-                    <td className="row" style={{ justifyContent: "flex-end" }}>
-                      <button className="primary small" onClick={() => setOpen(p)}>
-                        Shield
-                      </button>
-                      <button className="small" onClick={() => update(positions.filter((x) => x.id !== p.id))}>
-                        Remove
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
+      <div className="head">
+        <div>
+          <h1>Positions</h1>
+          <p className="sub">Enter a perp position from any venue, then shield it at its liquidation price. The shield pays if SOL touches that price before expiry</p>
+        </div>
+        <div className="figure">
+          <div className="label">SOL · Pyth</div>
+          <div className="value">{spot ? usd(spot) : "…"}</div>
+        </div>
       </div>
-      {open && spot != null && <ShieldSheet position={open} onClose={() => setOpen(null)} />}
+
+      <div className="stack">
+        <ManualForm spot={spot} onAdd={(p) => update([p, ...positions])} />
+
+        <section className="card">
+          <div className="card-h">
+            <h2>
+              Your positions<span className="count">{positions.length}</span>
+            </h2>
+          </div>
+          {positions.length === 0 ? (
+            <div className="empty">
+              No positions yet
+              <div className="caption">Add one above, or fill a demo position</div>
+            </div>
+          ) : (
+            <div className="positions">
+              {positions.map((p) => (
+                <PositionRow key={p.id} p={p} spot={spot} onShield={() => setOpen(p)} onRemove={() => update(positions.filter((x) => x.id !== p.id))} />
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+      {open && spot != null && <ShieldSheet position={open} spot={spot} onClose={() => setOpen(null)} />}
     </main>
+  );
+}
+
+function PositionRow({ p, spot, onShield, onRemove }: { p: ManualPosition; spot: number | null; onShield: () => void; onRemove: () => void }) {
+  const long = p.side === "long";
+  const dist = spot ? (long ? (spot - p.liq) / spot : (p.liq - spot) / spot) : null;
+  const choice = spot ? selectStrike({ asset: "SOL", side: p.side, liq: p.liq, spot, window: "day" }) : null;
+  const strike = choice?.ok ? choice.strike : null;
+  const Icon = long ? ArrowUpRight : ArrowDownRight;
+  return (
+    <div className="pos">
+      <div className="who">
+        <div className="title">
+          <span className="side">
+            <Icon size={16} strokeWidth={1.5} />
+            SOL {p.side}
+          </span>
+          <span className="muted mono">{p.leverage}x</span>
+        </div>
+        <div className="facts">
+          <span>Margin</span>
+          <span>{usdc(p.margin)}</span>
+          <span>To liquidation</span>
+          <span className={dist != null && dist < 0.01 ? "bad" : ""}>{pct(dist, 2)}</span>
+        </div>
+      </div>
+      <Rail spot={spot} liq={p.liq} entry={p.entry} strike={strike} side={p.side} />
+      <div className="act">
+        <button className="primary small" onClick={onShield}>
+          Shield
+        </button>
+        <button className="ghost small" onClick={onRemove}>
+          Remove
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -133,16 +153,16 @@ function ManualForm({ spot, onAdd }: { spot: number | null; onAdd: (p: ManualPos
   }
 
   return (
-    <div className="card">
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2>Manual position</h2>
+    <section className="card">
+      <div className="card-h">
+        <h2>Add a position</h2>
         {DEMO && (
           <button className="small" onClick={demoPosition} disabled={!spot}>
             Fill a demo position
           </button>
         )}
       </div>
-      <div className="grid">
+      <div className="fields">
         <label>
           Asset
           <select disabled value="SOL">
@@ -157,7 +177,7 @@ function ManualForm({ spot, onAdd }: { spot: number | null; onAdd: (p: ManualPos
           </select>
         </label>
         <label>
-          Entry price (USD)
+          Entry price, USD
           <input inputMode="decimal" value={entry} onChange={(e) => (setEntry(e.target.value), setLiqEdited(false))} />
         </label>
         <label>
@@ -165,20 +185,21 @@ function ManualForm({ spot, onAdd }: { spot: number | null; onAdd: (p: ManualPos
           <input inputMode="decimal" value={leverage} onChange={(e) => (setLeverage(e.target.value), setLiqEdited(false))} />
         </label>
         <label>
-          Margin (USDC)
+          Margin, USDC
           <input inputMode="decimal" value={margin} onChange={(e) => setMargin(e.target.value)} />
         </label>
         <label>
-          Liquidation price (USD)
+          Liquidation price, USD
           <input inputMode="decimal" value={liq} onChange={(e) => (setLiq(e.target.value), setLiqEdited(true))} />
         </label>
       </div>
-      <div className="row" style={{ justifyContent: "space-between", marginTop: 12 }}>
-        <span className="caption">Use the liquidation price your venue shows. The prefilled value is an early estimate.</span>
+      <div className="form-foot">
+        <span className="caption">Use the liquidation price your venue shows. The prefilled value is an early estimate</span>
         <button className="primary" onClick={add} disabled={!valid}>
+          <Plus size={16} strokeWidth={1.5} />
           Add position
         </button>
       </div>
-    </div>
+    </section>
   );
 }

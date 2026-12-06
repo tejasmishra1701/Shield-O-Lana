@@ -27,7 +27,7 @@ function stateOf(r: Row, now: number): State {
   return now > r.expiryTs ? "Awaiting resolution" : "Active";
 }
 
-const PILL: Record<State, string> = { Active: "", Touched: "good", Claimable: "good", Claimed: "", Expired: "bad", "Awaiting resolution": "warn" };
+const TONE: Record<State, string> = { Active: "live", Touched: "good", Claimable: "good", Claimed: "", Expired: "bad", "Awaiting resolution": "warn" };
 
 export default function Shields() {
   const w = useWallet();
@@ -68,77 +68,109 @@ export default function Shields() {
     }
   }
 
+  const active = rows?.filter((r) => ["Active", "Touched", "Awaiting resolution"].includes(stateOf(r, now))) ?? [];
+  const held = active.reduce((s, r) => s + (r.yes > 0 ? r.yes : r.cover), 0);
+  const claimable = rows?.filter((r) => stateOf(r, now) === "Claimable").reduce((s, r) => s + r.yes, 0) ?? 0;
+  const paid = rows?.reduce((s, r) => s + r.premium, 0) ?? 0;
+
   return (
     <main>
-      <h1>My Shields</h1>
-      <p className="sub">Shields held by this burner wallet. A touched shield pays 1 USDC per share after expiry.</p>
+      <div className="head">
+        <div>
+          <h1>My Shields</h1>
+          <p className="sub">Shields held by this burner wallet. A touched shield pays 1 USDC per share after expiry</p>
+        </div>
+      </div>
       {msg && (
-        <div className={`msg ${msg.ok ? "good" : "bad"}`} style={{ marginBottom: 16 }}>
+        <div className={`msg ${msg.ok ? "good" : "bad"}`} style={{ marginTop: 0, marginBottom: 24 }}>
           {msg.text} {msg.sig && <a href={explorerTx(msg.sig)} target="_blank" rel="noreferrer">View transaction</a>}
         </div>
       )}
-      <div className="card">
-        {rows == null ? (
-          <p className="muted">Loading…</p>
-        ) : rows.length === 0 ? (
-          <p className="muted">No shields yet. Shield a position from the Positions page.</p>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Shield</th>
-                <th>Cover</th>
-                <th>State</th>
-                <th>Details</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => {
-                const s = stateOf(r, now);
-                return (
-                  <tr key={r.shield}>
-                    <td>
-                      Protected {r.direction === "below" ? "down" : "up"} to <b>{usd(r.strike)}</b>
-                      <div className="caption">
-                        expires {localTime(r.expiryTs)} · premium {usdc(r.premium)}
-                      </div>
-                    </td>
-                    {/* Pays 1 USDC per YES share held; the recorded cover is the swap's guaranteed minimum. */}
-                    <td className="num">{usdc(r.yes > 0 ? r.yes : r.cover)}</td>
-                    <td>
-                      <span className={`pill ${PILL[s]}`}>{s}</span>
-                    </td>
-                    <td className="caption">
-                      {s === "Active" && (
-                        <>
-                          {countdown(r.expiryTs, now)} left · worth {usdc(r.poolPrice != null ? r.yes * r.poolPrice : null)} now
-                        </>
-                      )}
-                      {s === "Touched" && (
-                        <>
-                          Touched at {usd(r.touchPrice)}, {r.touchTime ? localTime(r.touchTime) : ""} · pays {usdc(r.yes)} in {countdown(r.expiryTs, now)}
-                        </>
-                      )}
-                      {s === "Awaiting resolution" &&
-                        (r.status === "Touched" ? `Touched at ${usd(r.touchPrice)}. The keeper resolves it within a minute.` : "No touch so far. Late proofs are accepted for 10 minutes after expiry.")}
-                      {s === "Claimable" && <>Touched at {usd(r.touchPrice)}. Claim {usdc(r.yes)}.</>}
-                      {s === "Claimed" && <>Paid out.</>}
-                      {s === "Expired" && <>No touch.</>}
-                    </td>
-                    <td style={{ textAlign: "right" }}>
-                      {s === "Claimable" && (
-                        <button className="primary small" onClick={() => claim(r)} disabled={busy === r.shield}>
-                          {busy === r.shield ? "Claiming…" : `Claim ${usdc(r.yes)}`}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
+      <div className="stack">
+        <div className="stats">
+          <div className="stat">
+            <div className="label">Cover in force</div>
+            <div className="value">{usdc(held)}</div>
+            <div className="meta">{active.length} open {active.length === 1 ? "shield" : "shields"}</div>
+          </div>
+          <div className="stat">
+            <div className="label">Ready to claim</div>
+            <div className={`value ${claimable > 0 ? "good" : ""}`}>{usdc(claimable)}</div>
+            <div className="meta">From touched shields after expiry</div>
+          </div>
+          <div className="stat">
+            <div className="label">Premiums paid</div>
+            <div className="value">{usdc(paid)}</div>
+            <div className="meta">Across {rows?.length ?? 0} {rows?.length === 1 ? "shield" : "shields"}</div>
+          </div>
+        </div>
+        <section className="card">
+          {rows == null ? (
+            <p className="muted">Loading…</p>
+          ) : rows.length === 0 ? (
+            <div className="empty">
+              No shields yet
+              <div className="caption">Shield a position from the Positions page</div>
+            </div>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>Shield</th>
+                  <th className="r">Cover</th>
+                  <th>State</th>
+                  <th>Details</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => {
+                  const s = stateOf(r, now);
+                  return (
+                    <tr key={r.shield}>
+                      <td>
+                        <span className="barrier" />
+                        Protected {r.direction === "below" ? "down" : "up"} to <span className="mono">{usd(r.strike)}</span>
+                        <div className="caption">
+                          Expires {localTime(r.expiryTs)} · premium <span className="mono">{usdc(r.premium)}</span>
+                        </div>
+                      </td>
+                      {/* Pays 1 USDC per YES share held; the recorded cover is the swap's guaranteed minimum. */}
+                      <td className="num r">{usdc(r.yes > 0 ? r.yes : r.cover)}</td>
+                      <td>
+                        <span className={`state ${TONE[s]}`}>{s}</span>
+                      </td>
+                      <td className="secondary">
+                        {s === "Active" && (
+                          <>
+                            <span className="mono">{countdown(r.expiryTs, now)}</span> left · worth <span className="mono">{usdc(r.poolPrice != null ? r.yes * r.poolPrice : null)}</span> now
+                          </>
+                        )}
+                        {s === "Touched" && (
+                          <>
+                            Touched at <span className="mono">{usd(r.touchPrice)}</span>, {r.touchTime ? localTime(r.touchTime) : ""} · pays in <span className="mono">{countdown(r.expiryTs, now)}</span>
+                          </>
+                        )}
+                        {s === "Awaiting resolution" &&
+                          (r.status === "Touched" ? `Touched at ${usd(r.touchPrice)}. The keeper resolves it within a minute` : "No touch so far. Late proofs are accepted for 10 minutes after expiry")}
+                        {s === "Claimable" && <>Touched at <span className="mono">{usd(r.touchPrice)}</span></>}
+                        {s === "Claimed" && <>Paid out</>}
+                        {s === "Expired" && <>SOL did not touch the strike</>}
+                      </td>
+                      <td className="r">
+                        {s === "Claimable" && (
+                          <button className="primary small" onClick={() => claim(r)} disabled={busy === r.shield}>
+                            {busy === r.shield ? "Claiming…" : `Claim ${usdc(r.yes)}`}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </section>
       </div>
     </main>
   );

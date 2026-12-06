@@ -1,5 +1,7 @@
 "use client";
 import Link from "next/link";
+import { X } from "lucide-react";
+import { Rail } from "@/components/Rail";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Window } from "@shield/sdk";
 import { ManualPosition } from "@/lib/positions";
@@ -31,7 +33,7 @@ type Quote = {
 
 type Phase = { kind: "idle" } | { kind: "creating" } | { kind: "pending" } | { kind: "done"; sig: string } | { kind: "error"; msg: string };
 
-export function ShieldSheet({ position, onClose }: { position: ManualPosition; onClose: () => void }) {
+export function ShieldSheet({ position, spot, onClose }: { position: ManualPosition; spot: number; onClose: () => void }) {
   const w = useWallet();
   const [win, setWin] = useState<Window>(WINDOWS[0]);
   const [share, setShare] = useState<number>(1);
@@ -116,21 +118,24 @@ export function ShieldSheet({ position, onClose }: { position: ManualPosition; o
     }
   }
 
+
   const dirWord = position.side === "long" ? "down" : "up";
+  const shown = q && q !== "loading" ? q : null;
 
   return (
     <div className="overlay" onClick={onClose}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="row" style={{ justifyContent: "space-between" }}>
-          <span className="muted">
-            SOL {position.side} · {position.leverage}x · entry {usd(position.entry)} · liquidation {usd(position.liq)}
+      <div className="sheet" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-h">
+          <span className="meta">
+            SOL {position.side} · {position.leverage}x · entry {usd(position.entry)}
           </span>
-          <button className="small" onClick={onClose}>
-            Close
+          <button className="icon ghost" onClick={onClose} aria-label="Close">
+            <X size={16} strokeWidth={1.5} />
           </button>
         </div>
 
         <div className="promise">{strike ? `Protected ${dirWord} to ${usd(strike)}` : tooClose ? "Too close to liquidation to shield" : "Quoting…"}</div>
+        <Rail spot={spot} liq={position.liq} strike={strike ?? null} side={position.side} />
 
         <div className="tabs">
           {WINDOWS.map((wi) => {
@@ -138,26 +143,26 @@ export function ShieldSheet({ position, onClose }: { position: ManualPosition; o
             const qq = x && x !== "loading" ? x : null;
             return (
               <button key={wi} className={`tab ${win === wi ? "on" : ""}`} onClick={() => (setWin(wi), setPhase({ kind: "idle" }))}>
-                <div className="t">{LABEL[wi]}</div>
-                <div className="s">{qq?.expiry ? localTime(qq.expiry) : x === "loading" ? "…" : "—"}</div>
-                <div className="s">
+                <span className="t">{LABEL[wi]}</span>
+                <span className="s">{qq?.expiry ? localTime(qq.expiry) : x === "loading" ? "…" : "—"}</span>
+                <span className="p">
                   {qq?.reason === "too_close"
                     ? "Too close"
                     : qq?.ok && qq.premium != null
-                      ? `${usdc(qq.premium)} · odds ${pct(qq.fairPrice)}`
+                      ? usdc(qq.premium)
                       : qq?.fairPrice != null
-                        ? `odds of a touch ${pct(qq.fairPrice)}`
+                        ? `${pct(qq.fairPrice)} odds`
                         : x === "loading"
                           ? "…"
                           : "—"}
-                </div>
+                </span>
               </button>
             );
           })}
         </div>
 
         <div className="row" style={{ justifyContent: "space-between" }}>
-          <span className="muted">Cover</span>
+          <span className="secondary">Cover, share of margin</span>
           <div className="seg">
             {SHARES.map((s) => (
               <button key={s} className={share === s ? "on" : ""} onClick={() => setShare(s)}>
@@ -167,45 +172,47 @@ export function ShieldSheet({ position, onClose }: { position: ManualPosition; o
           </div>
         </div>
 
-        {q === "loading" || !q ? (
-          <p className="muted">Getting a quote…</p>
+        {!shown ? (
+          <p className="loading">Getting a quote…</p>
         ) : tooClose ? (
-          <div className="msg bad">Too close to liquidation to shield. The strike must sit at least 1% from the current price{win === "demo" ? " (0.05% for Demo)" : ""}.</div>
-        ) : !q.ok && q.reason !== "cover_too_large" ? (
-          <div className="msg bad">{q.error ?? q.reason ?? "No quote"}</div>
+          <div className="msg bad">The strike must sit at least 1% from the current price{win === "demo" ? " (0.05% for Demo)" : ""}</div>
+        ) : !shown.ok && shown.reason !== "cover_too_large" ? (
+          <div className="msg bad">{shown.error ?? shown.reason ?? "No quote"}</div>
         ) : (
-          <div className="kv">
-            <span className="k">Cover</span>
-            <span className="num">
-              {usdc(coverFor(win))}
-              {caps[win] != null && coverFor(win) < position.margin * share ? <span className="warn"> (max for this pool)</span> : null}
-            </span>
-            <span className="k">Premium</span>
-            <span className="num">{q.premium != null ? usdc(q.premium) : q.exists === false ? `≈ ${usdc((q.fairPrice ?? 0) * coverFor(win))}` : "—"}</span>
-            <span className="k">Pool price</span>
-            <span className="num">{q.poolPrice != null ? pct(q.poolPrice) : "—"}</span>
-            <span className="k">Fair price (odds of a touch)</span>
-            <span className="num">{pct(q.fairPrice)}</span>
-            <span className="k">Pays</span>
-            <span>
-              If SOL touches <b>{usd(q.strike)}</b> before <b>{q.expiry ? localTime(q.expiry) : "expiry"}</b>, Shield pays you <b>{usdc(coverFor(win))}</b>.
-            </span>
-          </div>
+          <>
+            <div className="kv">
+              <span className="k">Cover</span>
+              <span className="v">
+                {usdc(coverFor(win))}
+                {caps[win] != null && coverFor(win) < position.margin * share ? <span className="warn"> max for this pool</span> : null}
+              </span>
+              <span className="k">Pool price</span>
+              <span className="v">{shown.poolPrice != null ? pct(shown.poolPrice) : "—"}</span>
+              <span className="k">Fair price, odds of a touch</span>
+              <span className="v">{pct(shown.fairPrice)}</span>
+              <span className="k">Premium</span>
+              <span className="v big">
+                {shown.premium != null ? usdc(shown.premium) : shown.exists === false ? `≈ ${usdc((shown.fairPrice ?? 0) * coverFor(win))}` : "—"}
+              </span>
+            </div>
+            <div className="pays">
+              <span className="barrier" />
+              If SOL touches <b>{usd(shown.strike)}</b> before <b>{shown.expiry ? localTime(shown.expiry) : "expiry"}</b>, Shield pays you <b>{usdc(coverFor(win))}</b>
+            </div>
+          </>
         )}
-
-        <div className="note">Pays only on a price move to the strike. A liquidation caused by funding, added size, withdrawn margin or losses on other positions pays nothing.</div>
 
         {phase.kind === "done" ? (
           <div className="msg good">
-            Shielded. <a href={explorerTx(phase.sig)} target="_blank" rel="noreferrer">View transaction</a> · <Link href="/shields">My Shields</Link>
+            Shielded · <a href={explorerTx(phase.sig)} target="_blank" rel="noreferrer">View transaction</a> · <Link href="/shields">My Shields</Link>
           </div>
-        ) : q && q !== "loading" && q.ok && q.exists === false ? (
+        ) : shown && shown.ok && shown.exists === false ? (
           <button className="primary wide" onClick={createMarket} disabled={phase.kind === "creating"}>
             {phase.kind === "creating" ? "Creating market…" : "Create this market and quote"}
           </button>
         ) : lowBalance ? (
           <>
-            <div className="msg bad">Balance too low: you hold {usdc(w.usdc)}.</div>
+            <div className="msg bad">Balance too low: you hold {usdc(w.usdc)}</div>
             <button className="wide" onClick={() => w.faucet().catch(() => undefined)}>
               Get mUSDC from the faucet
             </button>
@@ -216,6 +223,8 @@ export function ShieldSheet({ position, onClose }: { position: ManualPosition; o
           </button>
         )}
         {phase.kind === "error" && <div className="msg bad">{phase.msg}</div>}
+
+        <p className="note">Pays only on a price move to the strike. A liquidation caused by funding, added size, withdrawn margin or losses on other positions pays nothing.</p>
       </div>
     </div>
   );

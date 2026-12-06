@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import { Droplet, RotateCcw, Shield, Wallet, X } from "lucide-react";
 import { useWallet } from "@/lib/wallet";
 import { short } from "@/lib/format";
 
@@ -31,9 +32,10 @@ export function TopBar() {
 
   return (
     <>
-      <div className="banner">Devnet play money. Phoenix positions are live mainnet data.</div>
+      <div className="strip">Devnet play money. Phoenix positions are live mainnet data</div>
       <header className="top">
         <Link href="/" className="brand">
+          <Shield size={18} strokeWidth={1.5} />
           Shield
         </Link>
         <nav className="nav">
@@ -46,21 +48,26 @@ export function TopBar() {
         <div className="wallet">
           {w.address ? (
             <>
-              <span title={w.address}>
-                Burner <b>{short(w.address)}</b>
+              <span className="addr mono" title={w.address}>
+                <Wallet size={16} strokeWidth={1.5} />
+                {short(w.address)}
               </span>
-              <span>
-                <b className="num">{w.usdc == null ? "…" : w.usdc.toFixed(2)}</b> mUSDC
+              <span className="sep" />
+              <span className="bal">
+                <b>{w.usdc == null ? "…" : w.usdc.toFixed(2)}</b> mUSDC
               </span>
-              <span>
-                <b className="num">{w.sol == null ? "…" : w.sol.toFixed(3)}</b> SOL
+              <span className="bal sol">
+                <b>{w.sol == null ? "…" : w.sol.toFixed(3)}</b> SOL
               </span>
-              <button className="small" onClick={faucet} disabled={busy}>
-                {busy ? "Funding…" : "Faucet"}
-              </button>
-              <button className="small" onClick={w.newBurner} title="Start a new burner wallet">
-                New
-              </button>
+              <span className="actions">
+                <button className="small" onClick={faucet} disabled={busy}>
+                  <Droplet size={16} strokeWidth={1.5} />
+                  {busy ? "Funding…" : "Faucet"}
+                </button>
+                <button className="icon ghost" onClick={w.newBurner} title="Start a new burner wallet" aria-label="Start a new burner wallet">
+                  <RotateCcw size={16} strokeWidth={1.5} />
+                </button>
+              </span>
             </>
           ) : (
             <span>Loading wallet…</span>
@@ -68,8 +75,11 @@ export function TopBar() {
         </div>
       </header>
       {note && (
-        <div className="banner" style={{ background: "#12302a", color: "var(--text)" }} onClick={() => setNote(null)}>
-          {note}
+        <div className="toast" role="status">
+          <span>{note}</span>
+          <button className="icon ghost" onClick={() => setNote(null)} aria-label="Dismiss">
+            <X size={16} strokeWidth={1.5} />
+          </button>
         </div>
       )}
     </>
