@@ -8,6 +8,8 @@ import { PhoenixPanel } from "@/components/PhoenixPanel";
 import { usd } from "@/lib/format";
 import { ShieldSheet } from "@/components/ShieldSheet";
 import { PositionRow } from "@/components/PositionRow";
+import { Hero } from "@/components/Hero";
+import { positionFromQuery } from "@/lib/share";
 
 const DEMO = process.env.NEXT_PUBLIC_ENABLE_DEMO === "true";
 
@@ -16,7 +18,18 @@ export default function Positions() {
   const [spot, setSpot] = useState<number | null>(null);
   const [open, setOpen] = useState<ManualPosition | null>(null);
 
-  useEffect(() => setPositions(loadPositions()), []);
+  const [loaded, setLoaded] = useState(false);
+  const [shared, setShared] = useState(false);
+  useEffect(() => (setPositions(loadPositions()), setLoaded(true)), []);
+  // A share link (/?side=long&liq=58.2) opens the shield sheet for that position once the price is known.
+  useEffect(() => {
+    if (spot == null || shared) return;
+    const p = positionFromQuery(new URLSearchParams(window.location.search), spot);
+    setShared(true);
+    if (!p) return;
+    setOpen(p);
+    window.history.replaceState(null, "", window.location.pathname);
+  }, [spot, shared]);
   useEffect(() => {
     const load = () =>
       api<{ spot: number }>("/api/markets")
@@ -31,19 +44,35 @@ export default function Positions() {
     setPositions(p);
     savePositions(p);
   };
+  /** The hero's call to action: a position close to liquidation, with its shield sheet open. */
+  function tryDemo() {
+    if (!spot) return;
+    const p: ManualPosition = DEMO
+      ? { id: crypto.randomUUID(), asset: "SOL", side: "long", entry: spot, leverage: 50, margin: 10, liq: Number((spot * (1 - 0.0035)).toFixed(2)), createdAt: Date.now() }
+      : { id: crypto.randomUUID(), asset: "SOL", side: "long", entry: spot, leverage: 10, margin: 10, liq: Number(estimateLiquidation("long", spot, 10).toFixed(2)), createdAt: Date.now() };
+    update([p, ...positions]);
+    setOpen(p);
+  }
+  const firstVisit = loaded && positions.length === 0;
 
   return (
     <main>
-      <div className="head">
-        <div>
-          <h1>Positions</h1>
-          <p className="sub">Enter a perp position from any venue, then shield it at its liquidation price. The shield pays if SOL touches that price before expiry</p>
-        </div>
-        <div className="figure">
-          <div className="label">SOL · Pyth</div>
-          <div className="value">{spot ? usd(spot) : "…"}</div>
-        </div>
-      </div>
+      {firstVisit ? (
+        <Hero spot={spot} onTry={tryDemo} />
+      ) : (
+        <>
+          <div className="head">
+            <div>
+              <h1>Positions</h1>
+              <p className="sub">Enter a perp position from any venue, then shield it at its liquidation price. The shield pays if SOL touches that price before expiry</p>
+            </div>
+            <div className="figure">
+              <div className="label">SOL · Pyth</div>
+              <div className="value">{spot ? usd(spot) : "…"}</div>
+            </div>
+          </div>
+        </>
+      )}
 
       <div className="stack">
         <PhoenixPanel spot={spot} onShield={setOpen} />

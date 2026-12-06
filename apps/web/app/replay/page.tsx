@@ -69,7 +69,7 @@ export default function ReplayPage() {
         </div>
         {s && (
           <div className="figure">
-            <div className="label">Shield made the week</div>
+            <div className="label">Net effect of Shield over the week</div>
             <div className={`value ${saved > 0 ? "good" : ""}`}>{signed(saved)}</div>
             <div className="meta">{saved > 0 ? "better than going unprotected" : saved < 0 ? "the cost of cover in a week it was not needed" : "no difference"}</div>
           </div>

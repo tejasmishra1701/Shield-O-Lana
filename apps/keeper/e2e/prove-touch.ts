@@ -1,6 +1,9 @@
 // Devnet test for "Prove a touch" (SPEC Section 9, M6): a wallet that is not the keeper proves a touch.
 //
-//   pnpm --filter @shield/keeper exec tsx e2e/prove-touch.ts [keeperUrl]
+//   pnpm --filter @shield/keeper exec tsx e2e/prove-touch.ts [keeperUrl] [webUrl]
+//
+// With webUrl, the proof is requested and sent through the web app's own routes (/api/tx/prove, /api/send),
+// the path the "Prove a touch" button takes.
 //
 // 1. Wait until SOL has moved a few cents in 40 seconds, then create a market whose strike sits between
 //    the old price and the latest one. Creation is proven with the OLD signed price, so the market opens
@@ -12,6 +15,7 @@ import { toE8 } from "@shield/sdk";
 import { Chain } from "../src/chain.js";
 
 const KEEPER_URL = (process.argv[2] ?? "https://shield-keeper.onrender.com").replace(/\/$/, "");
+const WEB_URL = process.argv[3]?.replace(/\/$/, "");
 const MIN_MOVE = 0.02;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const now = () => Math.floor(Date.now() / 1000);
@@ -19,7 +23,7 @@ const now = () => Math.floor(Date.now() / 1000);
 async function main() {
   const chain = new Chain();
   const user = Keypair.generate();
-  console.log(`keeper url ${KEEPER_URL}\nprover wallet ${user.publicKey.toBase58()} (fresh, not the keeper)`);
+  console.log(`keeper url ${KEEPER_URL}${WEB_URL ? `, through web app ${WEB_URL}` : ""}\nprover wallet ${user.publicKey.toBase58()} (fresh, not the keeper)`);
 
   // 1. A market the latest price has already crossed.
   let old, latest;
@@ -40,7 +44,7 @@ async function main() {
 
   // 2. The keeper finds the proof and builds the transactions for the prover's wallet.
   const fund = chain.send([SystemProgram.transfer({ fromPubkey: chain.keeper.publicKey, toPubkey: user.publicKey, lamports: 0.03 * LAMPORTS_PER_SOL })], 50_000);
-  const r: any = await fetch(`${KEEPER_URL}/prove`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ market: barrier, owner: user.publicKey.toBase58() }) }).then((x) => x.json());
+  const r: any = await fetch(WEB_URL ? `${WEB_URL}/api/tx/prove` : `${KEEPER_URL}/prove`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ market: barrier, owner: user.publicKey.toBase58() }) }).then((x) => x.json());
   await fund;
   if (!r.found) {
     console.log(`INCONCLUSIVE: keeper returned ${JSON.stringify(r)} (the price moved back, or the watcher was first). Run again.`);
@@ -53,6 +57,12 @@ async function main() {
   for (const b64 of r.txs as string[]) {
     const tx = VersionedTransaction.deserialize(Buffer.from(b64, "base64"));
     tx.sign([user]);
+    if (WEB_URL) {
+      const sent: any = await fetch(`${WEB_URL}/api/send`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tx: Buffer.from(tx.serialize()).toString("base64"), versioned: true }) }).then((x) => x.json());
+      if (!sent.signature) throw new Error(`web send failed: ${JSON.stringify(sent)}`);
+      sigs.push(sent.signature);
+      continue;
+    }
     const bh = await chain.conn.getLatestBlockhash("confirmed");
     const sig = await chain.conn.sendRawTransaction(tx.serialize(), { skipPreflight: false, preflightCommitment: "confirmed" });
     const res = await chain.conn.confirmTransaction({ signature: sig, ...bh }, "confirmed");

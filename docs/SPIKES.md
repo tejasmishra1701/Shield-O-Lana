@@ -155,3 +155,28 @@ Script `scripts/spike-s2-lifecycle.ts`, market `FXeyooJBzzdWWse5rLmZqtaXuSjv8cba
 - Compared against Phoenix's API, not its web UI (another wallet's UI is not visible).
 - Not built: the Connected wallet mode (wallet-adapter). Watch address covers reading any wallet; signing stays with the devnet burner.
 - `scripts/find-phoenix-wallet.ts [maxDistancePct] [fills]` finds wallets with an open SOL perp from recent fills. Most recent fills come from a handful of bots with tiny positions.
+
+## M5 markets and stats — PASS 2026-12-07
+
+- **Trades both sides.** `TradeSheet` on the Markets page buys NO or YES and sells either back; quotes come from keeper `GET /swap-quote` (SDK `quoteSell` for sells, 2% fee off the USDC leg, 1% slippage floor) and the web route re-quotes before it builds the swap. Checked on devnet from the local build against the hosted keeper, burner `jpPr…vpYh`: bought 6.24 NO on the Day `below 58.00` market for 5.00 mUSDC (`5nRH9c7Q…`), sold 3.12 NO back for the quoted 2.43 mUSDC (`3WDx8m2i…`). Balance 1000.00 -> 995.00 -> 997.43.
+- **Sell-back for shields** (beyond the spec): My Shields has a Sell button; a Demo shield bought for 5.27 mUSDC sold back for 5.06 (`5o8TUDZ6…`), and the row shows "Sold". The recorded cover is the swap's guaranteed minimum (9.90), the YES actually held was 10.00.
+- **Stats from the chain.** The market accounts carry no volume field, so the keeper's indexer walks `getSignaturesForAddress` for each pm-AMM market, keeps successful `Swap` transactions not signed by the keeper or the Authority PDA, and reads the USDC leg from the signer's token balance change. `/stats` showed 5 users, 7 trades, 20.00 mUSDC volume, with the trades above listed within 90 s.
+- **Restart recovery.** Each push redeploys the Render keeper. After the restart `/stats` returned the same figures rebuilt from the chain (first pass about 40 s, later passes only new signatures), and the watcher, resolver and ladder heartbeats were ok. Nothing is stored on disk.
+- Buying YES through `TradeSheet`: 1.00 mUSDC -> 8.97 YES on the Day `below 56.50` market (`5ihfhM8q…`); both holdings appear under Your trades with a Sell button.
+- Not checked yet: `claim-market` for a NO or YES holding after resolution (those markets resolve at 00:00 UTC on 2026-12-07).
+
+## M6 Prove a touch — PASS 2026-12-07 (instant claim, BTC and ETH not built)
+
+- `touch` was already permissionless on-chain. New: keeper `POST /prove {market, owner}` finds a signed Pyth price inside the market's window that reaches the strike and returns the post-and-touch transactions built for the caller's wallet (2 versioned transactions; the keeper signs nothing). The web button is on My Shields and on expired Open markets.
+- Search: latest price first; otherwise Phoenix 1m candles (1h first for windows over 20 h) pick the deepest minutes within 0.15% of the strike, and Hermes is asked for those timestamps one at a time (6 s steps, at most 20). Checked on real history: a price from 10 minutes earlier was found in one probe.
+- **Hermes rate limit:** 6 parallel history requests on the free key returned 429 for every call, and the hosted watcher shares that key. Probes are sequential with a 300 ms pause, and stop after 3 failures in a row.
+- **Backfill:** during the 600 s grace period the resolver runs the same search once per untouched market and submits the touch itself.
+- While a user holds a proof to sign, the watcher leaves that market alone for 25 s (one hold per market) so the treasury does not pay for a duplicate.
+- Test `apps/keeper/e2e/prove-touch.ts` (devnet): creates a market proven with a 40-second-old price so the latest price already crosses the strike, then a fresh wallet signs and sends the proof. PASS against the hosted keeper (`FtTDAAEA…`, touched_by `9dXW5kFp…`, touch 61.6893 through strike 61.70) and PASS again through the web routes `/api/tx/prove` and `/api/send` (`4rF9uFNZ…`, touched_by `EfqE6hrv…`). Unit tests: `apps/keeper/test/proof.test.ts`.
+
+## Beyond the spec — 2026-12-07
+
+- **Replay ("Would Shield have paid?")**: SDK `replay()` opens a position at each UTC day's first price for the last 7 complete days, prices a Day shield at the fair touch probability from the prior 7 days plus the 2% pool fee, and reads touches, liquidations and wicks from hourly Phoenix mark-price candles (15 days, 336+ bars with `limit: 400`). A model, labelled as such on the page. Week to 2026-12-05, 10x long, 100 margin: liquidated 2 of 7 days (1 wick), shields cost 47.02 and paid 200.00. 20x long: liquidated 3 of 7, cost 311.30, paid 300.00.
+- `https://benchmarks.pyth.network/v1/shims/tradingview/history` returned 404, so candles come from Phoenix (already used for sigma).
+- **Landing section and share links**: a first visit (no saved positions) shows a hero with the live price rail and the week's replay figures. `/?side=long&liq=58.2&lev=20&margin=25` opens the shield sheet for that position; each position row has a copy-link button. The sheet starts on Day unless liquidation is within 1.2% of spot (then Demo).
+- `.claude/launch.json` has `web-hosted-keeper`: the local web app against the hosted keeper, so only one keeper runs.

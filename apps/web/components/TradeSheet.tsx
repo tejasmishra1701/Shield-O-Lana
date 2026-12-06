@@ -169,7 +169,7 @@ export function TradeSheet({ target, onClose, onDone }: { target: TradeTarget; o
           </button>
         )}
         {phase.kind === "error" && <div className="msg bad">{phase.msg}</div>}
-        {!selling && <p className="note">NO shares pay at resolution, after expiry and the 10-minute proof window. They appear under Your trades on the Markets page, where you can sell or claim them.</p>}
+        {!selling && <p className="note">Shares pay at resolution, after expiry and the 10-minute proof window. They appear under Your trades on the Markets page, where you can sell or claim them</p>}
       </div>
     </div>
   );

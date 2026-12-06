@@ -35,7 +35,9 @@ type Phase = { kind: "idle" } | { kind: "creating" } | { kind: "pending" } | { k
 
 export function ShieldSheet({ position, spot, onClose }: { position: ManualPosition; spot: number; onClose: () => void }) {
   const w = useWallet();
-  const [win, setWin] = useState<Window>(WINDOWS[0]);
+  // A 10-minute Demo window only makes sense when liquidation is within about 1% of spot; otherwise start on Day.
+  const near = Math.abs(spot - position.liq) / spot < 0.012;
+  const [win, setWin] = useState<Window>(DEMO && near ? "demo" : "day");
   const [share, setShare] = useState<number>(1);
   const [caps, setCaps] = useState<Partial<Record<Window, number>>>({});
   const [quotes, setQuotes] = useState<Partial<Record<Window, Quote | "loading">>>({});

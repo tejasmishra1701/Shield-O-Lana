@@ -256,3 +256,27 @@ td .caption { margin-top: 4px; }
 .stats.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (max-width: 720px) { .stats.two { grid-template-columns: 1fr; } }
 .row-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
+
+/* Hero (first visit) */
+.hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 48px 56px; align-items: center; margin: 16px 0 56px; }
+.hero h1 { font-size: 44px; line-height: 48px; letter-spacing: -0.02em; margin: 0 0 16px; max-width: 14em; }
+.hero .eyebrow { font-size: 13px; color: var(--accent); margin: 0 0 16px; }
+.hero .lede { color: var(--text-2); font-size: 16px; line-height: 26px; margin: 0; max-width: 34rem; }
+.hero-cta { display: flex; flex-wrap: wrap; gap: 12px; margin: 28px 0 16px; }
+a.button { height: 36px; display: inline-flex; align-items: center; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--raised); color: var(--text); text-decoration: none; font-size: 14px; transition: border-color 150ms var(--ease), background-color 150ms var(--ease); }
+a.button:hover { border-color: rgba(237, 237, 237, 0.24); }
+.hero-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px; }
+.hero-card-h { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; color: var(--text-2); margin-bottom: 8px; }
+.hero-card-h .mono { color: var(--text); font-size: 15px; }
+.hero-week { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 20px; }
+.hero-week-h { font-size: 13px; color: var(--text-2); margin-bottom: 4px; }
+.hero-week .kv { margin: 12px 0 0; }
+.hero-steps { grid-column: 1 / -1; list-style: none; counter-reset: step; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; margin: 0; padding: 32px 0 0; border-top: 1px solid var(--line); }
+.hero-steps li { counter-increment: step; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-2); }
+.hero-steps li::before { content: counter(step, decimal-leading-zero); font: 12px var(--mono); color: var(--muted); }
+.hero-steps b { color: var(--text); font-size: 15px; font-weight: 500; }
+@media (max-width: 960px) {
+  .hero { grid-template-columns: 1fr; gap: 32px; }
+  .hero h1 { font-size: 34px; line-height: 38px; }
+  .hero-steps { grid-template-columns: 1fr; gap: 20px; }
+}

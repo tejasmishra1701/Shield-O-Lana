@@ -105,9 +105,14 @@ app.post("/prove", async (c) => {
   hits.push(Date.now());
   proveHits.set(ip, hits);
   const b = await c.req.json().catch(() => ({}));
+  let owner: string, market: string;
   try {
-    const owner = new PublicKey(b.owner).toBase58();
-    const market = new PublicKey(b.market).toBase58();
+    owner = new PublicKey(b.owner).toBase58();
+    market = new PublicKey(b.market).toBase58();
+  } catch {
+    return c.json({ error: "owner and market must be base58 public keys" }, 400);
+  }
+  try {
     return c.json(await keeper.proveFor(market, owner));
   } catch (e: any) {
     return c.json({ error: String(e?.message ?? e).slice(0, 200) }, 400);
