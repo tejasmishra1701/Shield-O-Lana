@@ -41,7 +41,7 @@ export function Hero({ spot, onTry }: { spot: number | null; onTry: () => void }
             Would Shield have paid?
           </Link>
         </div>
-        <p className="caption">Devnet play money. No sign-up: a burner wallet is made in this browser</p>
+        <p className="caption">Devnet play money. No sign-up: a guest wallet is made in this browser, or connect your own</p>
       </div>
 
       <div className="hero-card">

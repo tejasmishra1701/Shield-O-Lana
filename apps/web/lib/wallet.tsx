@@ -1,14 +1,28 @@
 "use client";
-// Burner wallet: a devnet keypair kept in this browser's local storage, funded by the faucet.
+// Two ways to sign: a browser wallet connected through the Wallet Standard, or the guest wallet, a devnet
+// keypair kept in this browser's local storage. Either way the server builds and sends; the wallet only signs.
 import { Buffer } from "buffer";
 import { Keypair, Transaction, VersionedTransaction } from "@solana/web3.js";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import type { Wallet } from "@wallet-standard/base";
+import { Connected, connectWallet, disconnectWallet, listWallets, onWalletsChange, signWith } from "@/lib/standardWallets";
+import { maybeRegisterMockWallet } from "@/lib/mockWallet";
 
 const KEY = "shield.burner.v1";
+const WALLET_KEY = "shield.wallet.v1";
 
 type Ctx = {
   keypair: Keypair | null;
+  /** The signing address: the connected wallet's, or the guest wallet's. */
   address: string | null;
+  /** "guest" until a browser wallet is connected. */
+  mode: "guest" | "connected";
+  walletName: string | null;
+  walletIcon: string | null;
+  /** Solana wallets found in this browser. */
+  wallets: { name: string; icon: string }[];
+  connect: (name: string) => Promise<void>;
+  disconnect: () => Promise<void>;
   sol: number | null;
   usdc: number | null;
   refresh: () => Promise<void>;
@@ -43,7 +57,47 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setKeypair(kp);
   }, []);
 
-  const address = keypair?.publicKey.toBase58() ?? null;
+  const [ext, setExt] = useState<Connected | null>(null);
+  const [found, setFound] = useState<Wallet[]>([]);
+
+  // Wallets announce themselves at any time after load; reconnect quietly to the one used last.
+  useEffect(() => {
+    maybeRegisterMockWallet();
+    let tried = false;
+    const sync = () => {
+      const list = listWallets();
+      setFound(list);
+      const last = localStorage.getItem(WALLET_KEY);
+      const w = last ? list.find((x) => x.name === last) : null;
+      if (w && !tried) {
+        tried = true;
+        connectWallet(w, true)
+          .then((c) => c && setExt(c))
+          .catch(() => undefined);
+      }
+    };
+    sync();
+    return onWalletsChange(sync);
+  }, []);
+
+  const connect = useCallback(async (name: string) => {
+    const w = listWallets().find((x) => x.name === name);
+    if (!w) throw new Error(`${name} is not available in this browser`);
+    const c = await connectWallet(w);
+    if (!c) throw new Error("the wallet returned no account");
+    localStorage.setItem(WALLET_KEY, name);
+    setBal({ sol: null, usdc: null });
+    setExt(c);
+  }, []);
+
+  const disconnect = useCallback(async () => {
+    if (ext) await disconnectWallet(ext.wallet);
+    localStorage.removeItem(WALLET_KEY);
+    setBal({ sol: null, usdc: null });
+    setExt(null);
+  }, [ext]);
+
+  const address = ext ? ext.account.address : (keypair?.publicKey.toBase58() ?? null);
 
   const refresh = useCallback(async () => {
     if (!address) return;
@@ -67,41 +121,74 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   const signAndSend = useCallback(
     async (b64: string) => {
-      if (!keypair) throw new Error("wallet not ready");
       const tx = Transaction.from(Buffer.from(b64, "base64"));
-      tx.partialSign(keypair);
-      const { signature } = await api<{ signature: string }>("/api/send", { method: "POST", body: JSON.stringify({ tx: tx.serialize().toString("base64") }) });
+      let signed: string;
+      if (ext) {
+        // Signatures already on the transaction (the treasury's, for an instant claim) are kept.
+        const out = await signWith(ext, tx.serialize({ requireAllSignatures: false, verifySignatures: false }));
+        signed = Buffer.from(out).toString("base64");
+      } else {
+        if (!keypair) throw new Error("wallet not ready");
+        tx.partialSign(keypair);
+        signed = tx.serialize().toString("base64");
+      }
+      const { signature } = await api<{ signature: string }>("/api/send", { method: "POST", body: JSON.stringify({ tx: signed }) });
       void refresh();
       return signature;
     },
-    [keypair, refresh],
+    [keypair, ext, refresh],
   );
 
   const signAndSendAll = useCallback(
     async (b64s: string[]) => {
-      if (!keypair) throw new Error("wallet not ready");
+      if (!ext && !keypair) throw new Error("wallet not ready");
       let last = "";
       for (const b64 of b64s) {
-        const tx = VersionedTransaction.deserialize(Buffer.from(b64, "base64"));
-        tx.sign([keypair]);
-        const r = await api<{ signature: string }>("/api/send", { method: "POST", body: JSON.stringify({ tx: Buffer.from(tx.serialize()).toString("base64"), versioned: true }) });
+        const raw = Buffer.from(b64, "base64");
+        let out: Uint8Array;
+        if (ext) out = await signWith(ext, raw);
+        else {
+          const tx = VersionedTransaction.deserialize(raw);
+          tx.sign([keypair!]);
+          out = tx.serialize();
+        }
+        const r = await api<{ signature: string }>("/api/send", { method: "POST", body: JSON.stringify({ tx: Buffer.from(out).toString("base64"), versioned: true }) });
         last = r.signature;
       }
       void refresh();
       return last;
     },
-    [keypair, refresh],
+    [keypair, ext, refresh],
   );
 
   const newBurner = useCallback(() => {
-    if (!confirm("Start a new burner wallet? This browser will forget the current one, along with its funds and shields.")) return;
+    if (!confirm("Start a new guest wallet? This browser will forget the current one, along with its funds and shields.")) return;
     const kp = Keypair.generate();
     localStorage.setItem(KEY, JSON.stringify(Array.from(kp.secretKey)));
     setKeypair(kp);
     setBal({ sol: null, usdc: null });
   }, []);
 
-  const value = useMemo(() => ({ keypair, address, ...bal, refresh, faucet, signAndSend, signAndSendAll, newBurner }), [keypair, address, bal, refresh, faucet, signAndSend, signAndSendAll, newBurner]);
+  const wallets = useMemo(() => found.map((w) => ({ name: w.name, icon: w.icon as string })), [found]);
+  const value = useMemo<Ctx>(
+    () => ({
+      keypair,
+      address,
+      mode: ext ? "connected" : "guest",
+      walletName: ext?.wallet.name ?? null,
+      walletIcon: (ext?.wallet.icon as string | undefined) ?? null,
+      wallets,
+      connect,
+      disconnect,
+      ...bal,
+      refresh,
+      faucet,
+      signAndSend,
+      signAndSendAll,
+      newBurner,
+    }),
+    [keypair, address, ext, wallets, connect, disconnect, bal, refresh, faucet, signAndSend, signAndSendAll, newBurner],
+  );
   return <WalletCtx.Provider value={value}>{children}</WalletCtx.Provider>;
 }
 

@@ -18,6 +18,8 @@
     "@shield/sdk": "workspace:*",
     "@solana/spl-token": "^0.4.15",
     "@solana/web3.js": "^1.99.0",
+    "@wallet-standard/app": "^1.1.1",
+    "@wallet-standard/base": "^1.1.1",
     "buffer": "^6.0.3",
     "dotenv": "^17.4.2",
     "lucide-react": "^1.88.0",

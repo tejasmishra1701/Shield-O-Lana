@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Eye, X } from "lucide-react";
 import { ManualPosition } from "@/lib/positions";
-import { api } from "@/lib/wallet";
+import { api, useWallet } from "@/lib/wallet";
 import { short, usd } from "@/lib/format";
 import { PositionRow } from "@/components/PositionRow";
 
@@ -20,13 +20,17 @@ type PhoenixPosition = {
 
 const KEY = "shield.watch.v1";
 
-/** Live Phoenix positions of any wallet, read-only from mainnet. Signing still happens on devnet with the burner. */
+/** Live Phoenix positions, read-only from mainnet: the connected wallet's own, or any watched address. Signing stays on devnet. */
 export function PhoenixPanel({ spot, onShield }: { spot: number | null; onShield: (p: ManualPosition) => void }) {
   const [input, setInput] = useState("");
   const [wallet, setWallet] = useState<string | null>(null);
   const [rows, setRows] = useState<PhoenixPosition[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const me = useWallet();
+  // A connected wallet's own positions show without typing anything; a watched address takes priority.
+  const own = me.mode === "connected" ? me.address : null;
+  const target = wallet ?? own;
 
   useEffect(() => {
     const saved = localStorage.getItem(KEY);
@@ -49,11 +53,12 @@ export function PhoenixPanel({ spot, onShield }: { spot: number | null; onShield
   }, []);
 
   useEffect(() => {
-    if (!wallet) return;
-    void load(wallet);
-    const t = setInterval(() => void load(wallet, true), 20_000);
+    if (!target) return;
+    setRows(null);
+    void load(target);
+    const t = setInterval(() => void load(target, true), 20_000);
     return () => clearInterval(t);
-  }, [wallet, load]);
+  }, [target, load]);
 
   async function watch() {
     const w = input.trim();
@@ -78,9 +83,9 @@ export function PhoenixPanel({ spot, onShield }: { spot: number | null; onShield
       <div className="card-h">
         <h2>
           Phoenix positions
-          {wallet && (
-            <span className="count" title={wallet}>
-              {short(wallet)} · mainnet, read-only
+          {target && (
+            <span className="count" title={target}>
+              {wallet ? short(wallet) : "your wallet"} · mainnet, read-only
             </span>
           )}
         </h2>
@@ -111,14 +116,14 @@ export function PhoenixPanel({ spot, onShield }: { spot: number | null; onShield
       {!wallet && !err && <p className="caption" style={{ margin: "12px 0 0" }}>Shield reads the position and its liquidation price from Phoenix. Nothing is signed on mainnet</p>}
       {err && <div className="msg bad">{err}</div>}
 
-      {wallet && rows == null && !err && <p className="muted">Reading positions from Phoenix…</p>}
-      {wallet && rows != null && rows.length === 0 && (
+      {target && rows == null && !err && <p className="muted">Reading positions from Phoenix…</p>}
+      {target && rows != null && rows.length === 0 && (
         <div className="empty">
           No open SOL position on Phoenix
           <div className="caption">Shield covers SOL perps for now</div>
         </div>
       )}
-      {wallet && rows != null && rows.length > 0 && (
+      {target && rows != null && rows.length > 0 && (
         <div className="positions">
           {rows.map((r) => {
             const mark = r.markPrice ?? spot ?? r.entryPrice;
