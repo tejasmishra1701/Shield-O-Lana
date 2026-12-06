@@ -23,6 +23,9 @@ when a fact is confirmed or a fallback is applied.
 - platform-tools downloads hit GitHub API rate limits; download the release tarball directly into `~/.cache/solana/vX.YY/platform-tools/`.
 - Mainnet still runs older Agave; this recipe is for devnet only.
 - The 4.5.0-rc.1 release ships no `cargo-build-sbf`; `~/.cargo/bin/cargo-build-sbf` is a symlink to the 4.4.2 release's binary (default platform-tools v1.57).
+- If deploy says "sbpf_version … not enabled", check `solana --version`: `active_release` had silently reverted to 3.1.10. Fix: `ln -sfn ~/.local/share/solana/install/releases/4.5.0-rc.1/solana-release ~/.local/share/solana/install/active_release`.
+- `anchor idl build` needs anchor-spl features `["token", "token_2022"]`: its idl-build impls reference `token_interface`, which `token` alone compiles out.
+- M1 upgrade deploy: tx `4tSyREu49CfQWTwgmyTZnQpMiQiqRDwf7U3cgJ9g4C78zD4ZfrjdGSMh9a6Y5reehXruJaZdWAKRYUsW2NAQ3cJX`.
 
 ## pm-AMM source of truth — 2026-12-06
 
@@ -110,3 +113,14 @@ Script `scripts/spike-s2-lifecycle.ts`, market `FXeyooJBzzdWWse5rLmZqtaXuSjv8cba
 ## Decisions
 
 - 2026-12-06 — **Small demo covers.** Keep SEED_USDC = 50. Cover per market is capped near MAX_COVER_SHARE × the pool's YES reserve (≈ 12 mUSDC at a 50 mUSDC seed and a low price). The Shield sheet shows "Max cover" and clamps the cover selector to it; demo positions use small margins (≈ 10 mUSDC). Revisit if the treasury grows.
+
+## M1 lifecycle on devnet — PASS 2026-12-06
+
+- `scripts/lifecycle.ts` (spot $60.56, near K $60.50, far K $48.45, Demo expiry 10 min, grace 600 s):
+  - create + seed 20 mUSDC in one tx: near 568k CU (`3fHByeMJ…`), far 995k CU (`5kVyuo41…`). The far create sits near 1M CU, so `withPostedPrice` now sets 1.3M.
+  - buy 0.5 mUSDC YES + `record_shield` in one tx: near 0.972 YES at 513k CU, far 9.949 YES at 759k CU.
+  - touch near at $60.4991 with a posted, fully verified Pyth update (`mUAqAYH6…`).
+  - resolve: near ResolvedYes at expiry (`3ttZfA4Y…`), far ResolvedNo after grace (`BStso9vG…`).
+  - claim + `mark_claimed`: +0.972417 mUSDC for 0.972417 YES, so 1 mUSDC per share (`4gu8sfNC…`).
+- First attempt failed by design: a cover of 1 mUSDC on a 0.5 mUSDC buy at a YES price of 0.5 returned only 0.97 YES, and `record_shield` rejected it with InsufficientYes. Cover must come from the actual swap output; M2's quote search does this. The script uses 0.45.
+- Invariant tests: 26/26 pass in LiteSVM (`cargo test --test invariants`).

@@ -32,7 +32,7 @@ export function shieldIdl() {
 export function clients(signer: Keypair = keeper(), conn: Connection = devnet()) {
   const wallet = new Wallet(signer);
   const provider = new AnchorProvider(conn, wallet, { commitment: "confirmed" });
-  const program = new Program(shieldIdl(), provider);
+  const program = new Program(shieldIdl(), provider) as any;
   const pm = PmAmmClient.fromProvider(provider, pmAmmProgramId(), collateralMint());
   return { conn, wallet, provider, program, pm };
 }
@@ -81,7 +81,7 @@ export function pmAccounts(pm: any, barrier: PublicKey) {
 }
 
 export async function createMarketIx(
-  program: Program,
+  program: any,
   pm: any,
   keeperKey: PublicKey,
   priceUpdate: PublicKey,
@@ -127,7 +127,7 @@ export async function withPostedPrice(
   signer: Keypair,
   updateData: string[],
   consumer: (priceUpdate: PublicKey) => Promise<TransactionInstruction[]>,
-  computeUnits = 1_000_000,
+  computeUnits = 1_300_000,
   conn: Connection = devnet(),
 ): Promise<string[]> {
   const receiver = new PythSolanaReceiver({ connection: conn, wallet: new Wallet(signer) as any });

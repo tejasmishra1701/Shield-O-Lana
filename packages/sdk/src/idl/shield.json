@@ -8,26 +8,40 @@
   },
   "instructions": [
     {
-      "name": "spike_create_market",
-      "docs": [
-        "Spike S2: create a pm-AMM market whose authority is this program's PDA.",
-        "The Authority PDA pays the rent, so it must hold SOL."
-      ],
+      "name": "create_market",
       "discriminator": [
-        72,
-        199,
-        199,
-        31,
-        62,
-        170,
-        17,
-        115
+        103,
+        226,
+        97,
+        235,
+        200,
+        188,
+        251,
+        254
       ],
       "accounts": [
         {
-          "name": "payer",
+          "name": "keeper",
           "writable": true,
           "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
         },
         {
           "name": "authority",
@@ -52,7 +66,14 @@
           }
         },
         {
-          "name": "market",
+          "name": "barrier_market",
+          "writable": true
+        },
+        {
+          "name": "price_update"
+        },
+        {
+          "name": "pm_market",
           "writable": true
         },
         {
@@ -86,7 +107,8 @@
           "address": "11111111111111111111111111111111"
         },
         {
-          "name": "token_program"
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
         },
         {
           "name": "rent",
@@ -99,61 +121,282 @@
       ],
       "args": [
         {
-          "name": "market_id",
+          "name": "feed_id",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "direction",
+          "type": "u8"
+        },
+        {
+          "name": "strike_e8",
           "type": "u64"
         },
         {
-          "name": "end_ts",
+          "name": "expiry_ts",
           "type": "i64"
-        },
-        {
-          "name": "name",
-          "type": "string"
         },
         {
           "name": "initial_price_bps",
           "type": "u16"
+        },
+        {
+          "name": "name",
+          "type": "string"
         }
       ]
     },
     {
-      "name": "spike_log_price",
-      "docs": [
-        "Spike S1/S3: read a posted Pyth price update and log its fields."
-      ],
+      "name": "initialize",
       "discriminator": [
-        65,
-        112,
-        230,
-        33,
-        27,
-        63,
-        2,
-        53
+        175,
+        175,
+        109,
+        31,
+        13,
+        152,
+        155,
+        237
       ],
       "accounts": [
         {
-          "name": "price_update"
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "collateral_mint"
+        },
+        {
+          "name": "pm_amm_program",
+          "address": "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "keeper",
+          "type": "pubkey"
+        },
+        {
+          "name": "touch_grace_secs",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "mark_claimed",
+      "docs": [
+        "Bookkeeping only; sent in the same transaction as pm-AMM claim_winnings."
+      ],
+      "discriminator": [
+        41,
+        26,
+        180,
+        23,
+        91,
+        147,
+        3,
+        115
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true,
+          "relations": [
+            "shield"
+          ]
+        },
+        {
+          "name": "barrier_market",
+          "relations": [
+            "shield"
+          ]
+        },
+        {
+          "name": "shield",
+          "writable": true
         }
       ],
       "args": []
     },
     {
-      "name": "spike_resolve",
+      "name": "record_shield",
       "docs": [
-        "Spike S2: resolve a pm-AMM market by CPI, signed by the Authority PDA."
+        "Links a user's YES holding to a perp position. Sent in the same",
+        "transaction as the pm-AMM swap that bought the YES shares."
       ],
       "discriminator": [
-        124,
-        182,
-        130,
-        151,
-        171,
-        68,
-        111,
-        165
+        107,
+        17,
+        101,
+        178,
+        77,
+        194,
+        30,
+        200
       ],
       "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "barrier_market",
+          "writable": true
+        },
+        {
+          "name": "shield",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  104,
+                  105,
+                  101,
+                  108,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "barrier_market"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              },
+              {
+                "kind": "arg",
+                "path": "shield_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner_yes"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "shield_id",
+          "type": "u64"
+        },
+        {
+          "name": "cover",
+          "type": "u64"
+        },
+        {
+          "name": "premium_paid",
+          "type": "u64"
+        },
+        {
+          "name": "venue",
+          "type": "u8"
+        },
+        {
+          "name": "position_ref",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "resolve",
+      "docs": [
+        "After expiry: a touched market resolves YES at once; an untouched one",
+        "resolves NO once the grace period for late proofs has passed."
+      ],
+      "discriminator": [
+        246,
+        150,
+        236,
+        206,
+        108,
+        63,
+        58,
+        10
+      ],
+      "accounts": [
+        {
+          "name": "submitter",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
         {
           "name": "authority",
           "pda": {
@@ -176,7 +419,11 @@
           }
         },
         {
-          "name": "market",
+          "name": "barrier_market",
+          "writable": true
+        },
+        {
+          "name": "pm_market",
           "writable": true
         },
         {
@@ -184,15 +431,532 @@
           "address": "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y"
         }
       ],
+      "args": []
+    },
+    {
+      "name": "sweep_fees",
+      "docs": [
+        "Moves creator fees (paid by the pm-AMM to the Authority's mUSDC account) to the treasury."
+      ],
+      "discriminator": [
+        175,
+        225,
+        98,
+        71,
+        118,
+        66,
+        34,
+        148
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority_usdc",
+          "writable": true
+        },
+        {
+          "name": "treasury_usdc",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
       "args": [
         {
-          "name": "yes",
-          "type": "bool"
+          "name": "amount",
+          "type": "u64"
         }
+      ]
+    },
+    {
+      "name": "touch",
+      "docs": [
+        "Anyone may prove a touch with a fully verified Pyth update whose",
+        "publish_time lies inside [open_ts, expiry_ts]."
+      ],
+      "discriminator": [
+        80,
+        157,
+        106,
+        220,
+        181,
+        72,
+        101,
+        81
+      ],
+      "accounts": [
+        {
+          "name": "submitter",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "barrier_market",
+          "writable": true
+        },
+        {
+          "name": "price_update"
+        }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    {
+      "name": "BarrierMarket",
+      "discriminator": [
+        14,
+        22,
+        66,
+        25,
+        201,
+        122,
+        157,
+        185
+      ]
+    },
+    {
+      "name": "Config",
+      "discriminator": [
+        155,
+        12,
+        170,
+        224,
+        30,
+        250,
+        204,
+        130
+      ]
+    },
+    {
+      "name": "Shield",
+      "discriminator": [
+        122,
+        210,
+        171,
+        132,
+        124,
+        235,
+        186,
+        248
       ]
     }
   ],
+  "events": [
+    {
+      "name": "MarketCreated",
+      "discriminator": [
+        88,
+        184,
+        130,
+        231,
+        226,
+        84,
+        6,
+        58
+      ]
+    },
+    {
+      "name": "Resolved",
+      "discriminator": [
+        148,
+        46,
+        187,
+        66,
+        35,
+        1,
+        255,
+        147
+      ]
+    },
+    {
+      "name": "ShieldClaimed",
+      "discriminator": [
+        84,
+        191,
+        158,
+        225,
+        114,
+        246,
+        17,
+        29
+      ]
+    },
+    {
+      "name": "ShieldRecorded",
+      "discriminator": [
+        205,
+        71,
+        227,
+        224,
+        50,
+        173,
+        115,
+        227
+      ]
+    },
+    {
+      "name": "Touched",
+      "discriminator": [
+        143,
+        160,
+        73,
+        49,
+        43,
+        104,
+        41,
+        110
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "NotKeeper",
+      "msg": "Signer is not the configured keeper"
+    },
+    {
+      "code": 6001,
+      "name": "NotAdmin",
+      "msg": "Signer is not the configured admin"
+    },
+    {
+      "code": 6002,
+      "name": "Paused",
+      "msg": "Program is paused"
+    },
+    {
+      "code": 6003,
+      "name": "ExpiryTooSoon",
+      "msg": "Expiry must be at least 300 seconds away"
+    },
+    {
+      "code": 6004,
+      "name": "InvalidDirection",
+      "msg": "Invalid direction"
+    },
+    {
+      "code": 6005,
+      "name": "InvalidStrike",
+      "msg": "Strike must be non-zero"
+    },
+    {
+      "code": 6006,
+      "name": "StrikeWrongSide",
+      "msg": "Strike is on the wrong side of the current price"
+    },
+    {
+      "code": 6007,
+      "name": "BadExponent",
+      "msg": "Price update exponent is not -8"
+    },
+    {
+      "code": 6008,
+      "name": "WrongFeed",
+      "msg": "Price update is for a different feed"
+    },
+    {
+      "code": 6009,
+      "name": "NotFullyVerified",
+      "msg": "Price update is not fully verified"
+    },
+    {
+      "code": 6010,
+      "name": "MarketNotOpen",
+      "msg": "Market is not open"
+    },
+    {
+      "code": 6011,
+      "name": "GraceExpired",
+      "msg": "Touch submitted after the grace period"
+    },
+    {
+      "code": 6012,
+      "name": "OutsideWindow",
+      "msg": "Price publish time is outside the market window"
+    },
+    {
+      "code": 6013,
+      "name": "StrikeNotReached",
+      "msg": "Price is not at or beyond the strike"
+    },
+    {
+      "code": 6014,
+      "name": "NotExpired",
+      "msg": "Market has not expired"
+    },
+    {
+      "code": 6015,
+      "name": "InGracePeriod",
+      "msg": "Untouched market is still inside the grace period"
+    },
+    {
+      "code": 6016,
+      "name": "AlreadyResolved",
+      "msg": "Market already resolved"
+    },
+    {
+      "code": 6017,
+      "name": "ZeroCover",
+      "msg": "Cover must be greater than zero"
+    },
+    {
+      "code": 6018,
+      "name": "InsufficientYes",
+      "msg": "YES token balance is below the cover"
+    },
+    {
+      "code": 6019,
+      "name": "WrongYesAccount",
+      "msg": "Token account is not the owner's YES account for this market"
+    },
+    {
+      "code": 6020,
+      "name": "NotResolvedYes",
+      "msg": "Market did not resolve YES"
+    },
+    {
+      "code": 6021,
+      "name": "AlreadyClaimed",
+      "msg": "Shield already claimed"
+    },
+    {
+      "code": 6022,
+      "name": "WrongPmMarket",
+      "msg": "pm-AMM market account does not match the barrier market"
+    },
+    {
+      "code": 6023,
+      "name": "WrongCollateralMint",
+      "msg": "Collateral mint does not match config"
+    },
+    {
+      "code": 6024,
+      "name": "InvalidVenue",
+      "msg": "Invalid venue"
+    },
+    {
+      "code": 6025,
+      "name": "Overflow",
+      "msg": "Arithmetic overflow"
+    }
+  ],
   "types": [
+    {
+      "name": "BarrierMarket",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "feed_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "direction",
+            "type": "u8"
+          },
+          {
+            "name": "strike_e8",
+            "type": "u64"
+          },
+          {
+            "name": "open_ts",
+            "type": "i64"
+          },
+          {
+            "name": "expiry_ts",
+            "type": "i64"
+          },
+          {
+            "name": "pm_market",
+            "type": "pubkey"
+          },
+          {
+            "name": "pm_market_id",
+            "type": "u64"
+          },
+          {
+            "name": "status",
+            "type": "u8"
+          },
+          {
+            "name": "touch_price_e8",
+            "type": "i64"
+          },
+          {
+            "name": "touch_publish_time",
+            "type": "i64"
+          },
+          {
+            "name": "touched_by",
+            "type": "pubkey"
+          },
+          {
+            "name": "total_cover",
+            "type": "u64"
+          },
+          {
+            "name": "shield_count",
+            "type": "u32"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Config",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "keeper",
+            "type": "pubkey"
+          },
+          {
+            "name": "pm_amm_program",
+            "type": "pubkey"
+          },
+          {
+            "name": "collateral_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "touch_grace_secs",
+            "type": "i64"
+          },
+          {
+            "name": "paused",
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MarketCreated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "barrier_market",
+            "type": "pubkey"
+          },
+          {
+            "name": "ts",
+            "type": "i64"
+          },
+          {
+            "name": "feed_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "direction",
+            "type": "u8"
+          },
+          {
+            "name": "strike_e8",
+            "type": "u64"
+          },
+          {
+            "name": "expiry_ts",
+            "type": "i64"
+          },
+          {
+            "name": "pm_market",
+            "type": "pubkey"
+          },
+          {
+            "name": "pm_market_id",
+            "type": "u64"
+          },
+          {
+            "name": "spot_e8",
+            "type": "i64"
+          }
+        ]
+      }
+    },
     {
       "name": "PriceFeedMessage",
       "repr": {
@@ -297,6 +1061,167 @@
           {
             "name": "posted_slot",
             "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Resolved",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "barrier_market",
+            "type": "pubkey"
+          },
+          {
+            "name": "ts",
+            "type": "i64"
+          },
+          {
+            "name": "yes",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Shield",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "barrier_market",
+            "type": "pubkey"
+          },
+          {
+            "name": "cover",
+            "type": "u64"
+          },
+          {
+            "name": "premium_paid",
+            "type": "u64"
+          },
+          {
+            "name": "venue",
+            "type": "u8"
+          },
+          {
+            "name": "position_ref",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "created_ts",
+            "type": "i64"
+          },
+          {
+            "name": "claimed",
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ShieldClaimed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "barrier_market",
+            "type": "pubkey"
+          },
+          {
+            "name": "ts",
+            "type": "i64"
+          },
+          {
+            "name": "shield",
+            "type": "pubkey"
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "cover",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ShieldRecorded",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "barrier_market",
+            "type": "pubkey"
+          },
+          {
+            "name": "ts",
+            "type": "i64"
+          },
+          {
+            "name": "shield",
+            "type": "pubkey"
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "cover",
+            "type": "u64"
+          },
+          {
+            "name": "premium_paid",
+            "type": "u64"
+          },
+          {
+            "name": "venue",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Touched",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "barrier_market",
+            "type": "pubkey"
+          },
+          {
+            "name": "ts",
+            "type": "i64"
+          },
+          {
+            "name": "price_e8",
+            "type": "i64"
+          },
+          {
+            "name": "publish_time",
+            "type": "i64"
+          },
+          {
+            "name": "touched_by",
+            "type": "pubkey"
           }
         ]
       }

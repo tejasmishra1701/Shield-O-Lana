@@ -126,7 +126,7 @@ async function main() {
     ];
     // record_shield checks the YES balance, so it must run after the swap in the same tx.
     // Cover = a conservative lower bound; the exact quote search lands in M2.
-    const cover = 1_000_000n;
+    const cover = 450_000n; // < YES out for any price <= 1 after the 2% fee; exact quote search is M2
     const recordIx = await b.program.methods
       .recordShield(new BN(1), new BN(cover.toString()), new BN(BUY_MICRO), 0, Array(32).fill(0))
       .accounts({
@@ -138,7 +138,7 @@ async function main() {
       .instruction();
     const sig = await b.provider.sendAndConfirm(new Transaction().add(...pre, swapIx, recordIx));
     yesBought[m.label] = await tokenBal(conn, buyer.publicKey, yesMint);
-    console.log(`[buy] ${m.label}: ${Number(yesBought[m.label]) / 1e6} YES for 0.5 mUSDC, shield recorded (cover 1) CU=${await cuOf(conn, sig)} ${explorer(sig)}`);
+    console.log(`[buy] ${m.label}: ${Number(yesBought[m.label]) / 1e6} YES for 0.5 mUSDC, shield recorded (cover 0.45) CU=${await cuOf(conn, sig)} ${explorer(sig)}`);
   }
 
   // --- 3. watch for a touch of the near market until expiry ---

@@ -230,7 +230,7 @@ fn create_ix(env: &Env, signer: &Pubkey, feed: [u8; 32], dir: u8, strike: u64, e
         token_metadata_program: apk(&METAPLEX),
         system_program: anchor_lang::system_program::ID,
         token_program: apk(&TOKEN_PROGRAM),
-        rent: anchor_lang::solana_program::sysvar::rent::ID,
+        rent: apk(&solana_pubkey::pubkey!("SysvarRent111111111111111111111111111111111")),
         pm_amm_program: apk(&PM_AMM),
     };
     let ix = Instruction {
