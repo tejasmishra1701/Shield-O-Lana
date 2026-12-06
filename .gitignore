@@ -1,0 +1,13 @@
+node_modules/
+.env
+.env.*
+!.env.example
+target/
+dist/
+build/
+.anchor/
+test-ledger/
+*.log
+.DS_Store
+Thumbs.db
+.claude/settings.local.json
