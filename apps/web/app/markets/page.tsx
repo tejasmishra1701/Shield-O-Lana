@@ -35,7 +35,7 @@ export default function Markets() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string; sig?: string } | null>(null);
 
   const loadHoldings = useCallback(async () => {
-    if (!w.address) return;
+    if (!w.address) return setHoldings([]);
     const r = await api<{ holdings: Holding[] }>(`/api/holdings?owner=${w.address}`).catch(() => null);
     if (r) setHoldings(r.holdings);
   }, [w.address]);

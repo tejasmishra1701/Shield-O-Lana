@@ -9,7 +9,7 @@ export default function NotFound() {
           <p className="sub">There is nothing at this address</p>
         </div>
       </div>
-      <Link className="button" href="/">
+      <Link className="button" href="/positions">
         Go to Positions
       </Link>
     </main>

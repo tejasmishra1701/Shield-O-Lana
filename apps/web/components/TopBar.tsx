@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Download, Droplet, LogOut, RotateCcw, Wallet, X } from "lucide-react";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { ConnectSheet } from "@/components/ConnectSheet";
 import { useInstall } from "@/lib/pwa";
 import { Logo } from "@/components/Logo";
 import { BRAND } from "@/lib/brand";
@@ -12,7 +13,7 @@ import { amount, short } from "@/lib/format";
 import { Alerts } from "@/components/Alerts";
 
 const LINKS = [
-  ["/", "Positions"],
+  ["/positions", "Positions"],
   ["/shields", "My Shields"],
   ["/markets", "Markets"],
   ["/earn", "Earn"],
@@ -42,7 +43,7 @@ export function TopBar() {
     setMenu(false);
     try {
       await w.connect(name);
-      setNote(`${name} connected. Stave runs on devnet: set the wallet's network to Devnet`);
+      setNote(`${name} connected. ${BRAND} runs on devnet: set the wallet's network to Devnet`);
     } catch (e: any) {
       setNote(e.message);
     }
@@ -63,7 +64,7 @@ export function TopBar() {
   return (
     <>
       <div className="strip" role="note">Devnet play money. Phoenix positions are live mainnet data</div>
-      <header className="top">
+      <header className={`top ${w.address ? "" : "signed-out"}`}>
         <Link href="/" className="brand" translate="no">
           <Logo />
           {BRAND}
@@ -76,7 +77,9 @@ export function TopBar() {
           ))}
         </nav>
         <div className="wallet">
-          {w.address ? (
+          {!w.ready ? (
+            <span className="skel" role="status" aria-label="Loading wallet…" />
+          ) : w.address ? (
             <>
               <div className="wmenu" ref={menuRef}>
                 <button className="small ghost addr mono" onClick={() => setMenu((m) => !m)} aria-haspopup="menu" aria-expanded={menu} title={w.address}>
@@ -99,23 +102,26 @@ export function TopBar() {
                         <div className="wmenu-h">{w.walletName}, on devnet</div>
                         <button className="ghost" role="menuitem" onClick={() => (setMenu(false), void w.disconnect())}>
                           <LogOut size={16} strokeWidth={1.5} />
-                          Disconnect, back to the guest wallet
+                          Disconnect
                         </button>
                       </>
                     ) : (
                       <>
                         <div className="wmenu-h">Guest wallet, kept in this browser</div>
-                        {w.wallets.length === 0 && <div className="wmenu-empty">No Solana wallet found in this browser. Install Phantom, Solflare or Backpack to use your own</div>}
                         {w.wallets.map((x) => (
                           <button key={x.name} className="ghost" role="menuitem" onClick={() => pick(x.name)}>
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img src={x.icon} alt="" width={16} height={16} />
-                            Connect {x.name}
+                            Connect {x.name} instead
                           </button>
                         ))}
                         <button className="ghost" role="menuitem" onClick={() => (setMenu(false), w.newBurner())}>
                           <RotateCcw size={16} strokeWidth={1.5} />
                           Start a new guest wallet
+                        </button>
+                        <button className="ghost" role="menuitem" onClick={() => (setMenu(false), w.leaveGuest())}>
+                          <LogOut size={16} strokeWidth={1.5} />
+                          Sign out of the guest wallet
                         </button>
                       </>
                     )}
@@ -139,10 +145,17 @@ export function TopBar() {
               </span>
             </>
           ) : (
-            <span className="skel" role="status" aria-label="Loading wallet…" />
+            <span className="actions">
+              <ThemeToggle />
+              <button className="small primary" onClick={w.openConnect}>
+                <Wallet size={16} strokeWidth={1.5} />
+                Connect wallet
+              </button>
+            </span>
           )}
         </div>
       </header>
+      {w.connecting && <ConnectSheet onNote={setNote} />}
       {note && (
         <div className="toast" role="status" aria-live="polite">
           <span>{note}</span>

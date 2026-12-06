@@ -211,7 +211,7 @@ export default function Docs() {
           <section className="card prose">
             <h2>Start</h2>
             <p>
-              Add a position on <Link href="/">Positions</Link> and shield it, see what the last week would have cost and paid on <Link href="/replay">Replay</Link>, or underwrite a pool on <Link href="/earn">Earn</Link>.
+              Add a position on <Link href="/positions">Positions</Link> and shield it, see what the last week would have cost and paid on <Link href="/replay">Replay</Link>, or underwrite a pool on <Link href="/earn">Earn</Link>.
             </p>
           </section>
         </div>

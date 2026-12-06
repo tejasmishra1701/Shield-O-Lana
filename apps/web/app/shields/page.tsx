@@ -44,7 +44,7 @@ function renewHref(r: Row): string {
   const liq = long ? r.strike / (1 + BASIS_BUFFER) : r.strike / (1 - BASIS_BUFFER);
   const q = new URLSearchParams({ side: long ? "long" : "short", liq: liq.toFixed(6), margin: String(Math.max(1, Math.round(r.cover))) });
   if (r.asset && r.asset !== "SOL") q.set("asset", r.asset);
-  return `/?${q}`;
+  return `/positions?${q}`;
 }
 
 const TONE: Record<State, string> = { Active: "live", Touched: "good", Claimable: "good", Claimed: "", Expired: "bad", "Awaiting resolution": "warn", Sold: "" };
@@ -58,7 +58,7 @@ export default function Shields() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string; sig?: string } | null>(null);
 
   const load = useCallback(async () => {
-    if (!w.address) return;
+    if (!w.address) return setRows(null);
     const r = await api<{ shields: Row[] }>(`/api/shields?owner=${w.address}`).catch(() => null);
     if (r) setRows(r.shields);
   }, [w.address]);
@@ -148,7 +148,15 @@ export default function Shields() {
           </div>
         </div>
         <section className="card">
-          {rows == null ? (
+          {w.ready && !w.address ? (
+            <div className="empty">
+              Connect a wallet to see its shields
+              <div className="caption">Shields are held by a wallet, so there is nothing to list until one is connected</div>
+              <button className="primary" onClick={w.openConnect}>
+                Connect wallet
+              </button>
+            </div>
+          ) : rows == null ? (
             <SkeletonTable rows={3} />
           ) : rows.length === 0 ? (
             <div className="empty">

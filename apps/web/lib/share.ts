@@ -1,10 +1,10 @@
 import { ASSETS, type Asset } from "@shield/sdk";
 import type { ManualPosition } from "@/lib/positions";
 
-/** A link that opens Shield with this position's shield sheet ready: /?side=long&liq=58.2&entry=64&lev=10&margin=100 */
+/** A link that opens Shield with this position's shield sheet ready: /positions?side=long&liq=58.2&entry=64&lev=10&margin=100 */
 export function shareUrl(p: Pick<ManualPosition, "side" | "liq" | "entry" | "leverage" | "margin"> & { asset?: Asset }, origin: string): string {
   const q = new URLSearchParams({ ...(p.asset && p.asset !== "SOL" ? { asset: p.asset } : {}), side: p.side, liq: String(Number(p.liq.toFixed(4))), entry: String(Number(p.entry.toFixed(4))), lev: String(Number(p.leverage.toFixed(2))), margin: String(Number(p.margin.toFixed(2))) });
-  return `${origin}/?${q}`;
+  return `${origin}/positions?${q}`;
 }
 
 /** The asset a share link names (SOL when it names none). */

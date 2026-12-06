@@ -150,6 +150,10 @@ export function TradeSheet({ target, onClose, onDone }: { target: TradeTarget; o
               View transaction
             </a>
           </div>
+        ) : !w.address ? (
+          <button className="primary wide" onClick={w.openConnect}>
+            Connect a wallet to continue
+          </button>
         ) : lowBalance ? (
           <>
             <div className="msg bad">Balance too low: you hold {usdc(w.usdc)}</div>

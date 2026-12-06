@@ -202,6 +202,10 @@ export function ShieldSheet({ position, spot, onClose }: { position: ManualPosit
           <button className="primary wide" onClick={createMarket} disabled={phase.kind === "creating"} aria-busy={phase.kind === "creating"}>
             {phase.kind === "creating" ? "Creating market…" : "Create this market and quote"}
           </button>
+        ) : !w.address ? (
+          <button className="primary wide" onClick={w.openConnect}>
+            Connect a wallet to continue
+          </button>
         ) : lowBalance ? (
           <>
             <div className="msg bad">Balance too low: you hold {usdc(w.usdc)}</div>

@@ -1,6 +1,7 @@
 "use client";
-// Two ways to sign: a browser wallet connected through the Wallet Standard, or the guest wallet, a devnet
-// keypair kept in this browser's local storage. Either way the server builds and sends; the wallet only signs.
+// The app starts with no wallet. The user picks one of two ways to sign: a browser wallet connected through the
+// Wallet Standard, or a guest wallet, a devnet keypair kept in this browser's local storage and used only once the
+// user asks for it. Either way the server builds and sends; the wallet only signs.
 import { Buffer } from "buffer";
 import { Keypair, Transaction, VersionedTransaction } from "@solana/web3.js";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
@@ -10,13 +11,25 @@ import { maybeRegisterMockWallet } from "@/lib/mockWallet";
 
 const KEY = "shield.burner.v1";
 const WALLET_KEY = "shield.wallet.v1";
+/** Set once the user chooses the guest wallet, cleared when they leave it. The key itself stays, so funds are not lost. */
+const GUEST_KEY = "shield.guest.v1";
 
 type Ctx = {
   keypair: Keypair | null;
   /** The signing address: the connected wallet's, or the guest wallet's. */
   address: string | null;
-  /** "guest" until a browser wallet is connected. */
-  mode: "guest" | "connected";
+  /** "none" until the user connects a browser wallet or chooses the guest wallet. */
+  mode: "none" | "guest" | "connected";
+  /** False until the saved choice has been read, so nothing flashes "not connected" on a reload. */
+  ready: boolean;
+  /** Whether this browser already holds a guest wallet from an earlier visit. */
+  hasGuest: boolean;
+  useGuest: () => void;
+  leaveGuest: () => void;
+  /** The connect dialog, opened from the top bar or from any action that needs a wallet. */
+  connecting: boolean;
+  openConnect: () => void;
+  closeConnect: () => void;
   walletName: string | null;
   walletIcon: string | null;
   /** Solana wallets found in this browser. */
@@ -46,16 +59,52 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [keypair, setKeypair] = useState<Keypair | null>(null);
   const [bal, setBal] = useState<{ sol: number | null; usdc: number | null }>({ sol: null, usdc: null });
 
+  const [ready, setReady] = useState(false);
+  const [hasGuest, setHasGuest] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+
+  // A guest wallet is restored only if the user chose it before; a first visit starts with no wallet at all.
   useEffect(() => {
     const saved = localStorage.getItem(KEY);
-    let kp: Keypair;
-    if (saved) kp = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(saved)));
-    else {
+    setHasGuest(saved != null);
+    if (saved && localStorage.getItem(GUEST_KEY) === "1") {
+      try {
+        setKeypair(Keypair.fromSecretKey(Uint8Array.from(JSON.parse(saved))));
+      } catch {
+        localStorage.removeItem(GUEST_KEY);
+      }
+    }
+    setReady(true);
+  }, []);
+
+  const useGuest = useCallback(() => {
+    const saved = localStorage.getItem(KEY);
+    let kp: Keypair | null = null;
+    if (saved) {
+      try {
+        kp = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(saved)));
+      } catch {
+        kp = null;
+      }
+    }
+    if (!kp) {
       kp = Keypair.generate();
       localStorage.setItem(KEY, JSON.stringify(Array.from(kp.secretKey)));
     }
+    localStorage.setItem(GUEST_KEY, "1");
+    setHasGuest(true);
+    setBal({ sol: null, usdc: null });
     setKeypair(kp);
+    setConnecting(false);
   }, []);
+
+  const leaveGuest = useCallback(() => {
+    localStorage.removeItem(GUEST_KEY);
+    setBal({ sol: null, usdc: null });
+    setKeypair(null);
+  }, []);
+  const openConnect = useCallback(() => setConnecting(true), []);
+  const closeConnect = useCallback(() => setConnecting(false), []);
 
   const [ext, setExt] = useState<Connected | null>(null);
   const [found, setFound] = useState<Wallet[]>([]);
@@ -88,6 +137,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem(WALLET_KEY, name);
     setBal({ sol: null, usdc: null });
     setExt(c);
+    setConnecting(false);
   }, []);
 
   const disconnect = useCallback(async () => {
@@ -165,6 +215,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     if (!confirm("Start a new guest wallet? This browser will forget the current one, along with its funds and shields.")) return;
     const kp = Keypair.generate();
     localStorage.setItem(KEY, JSON.stringify(Array.from(kp.secretKey)));
+    localStorage.setItem(GUEST_KEY, "1");
     setKeypair(kp);
     setBal({ sol: null, usdc: null });
   }, []);
@@ -174,7 +225,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     () => ({
       keypair,
       address,
-      mode: ext ? "connected" : "guest",
+      mode: ext ? "connected" : keypair ? "guest" : "none",
+      ready,
+      hasGuest,
+      useGuest,
+      leaveGuest,
+      connecting,
+      openConnect,
+      closeConnect,
       walletName: ext?.wallet.name ?? null,
       walletIcon: (ext?.wallet.icon as string | undefined) ?? null,
       wallets,
@@ -187,7 +245,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       signAndSendAll,
       newBurner,
     }),
-    [keypair, address, ext, wallets, connect, disconnect, bal, refresh, faucet, signAndSend, signAndSendAll, newBurner],
+    [keypair, address, ext, wallets, connect, disconnect, bal, refresh, faucet, signAndSend, signAndSendAll, newBurner, ready, hasGuest, useGuest, leaveGuest, connecting, openConnect, closeConnect],
   );
   return <WalletCtx.Provider value={value}>{children}</WalletCtx.Provider>;
 }

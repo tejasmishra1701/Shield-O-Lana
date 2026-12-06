@@ -297,6 +297,10 @@ function DepositSheet({ pool, onClose, onDone }: { pool: Pool; onClose: () => vo
               View transaction
             </a>
           </div>
+        ) : !w.address ? (
+          <button className="primary wide" onClick={w.openConnect}>
+            Connect a wallet to continue
+          </button>
         ) : low ? (
           <>
             <div className="msg bad">Balance too low: you hold {usdc(w.usdc)}</div>
