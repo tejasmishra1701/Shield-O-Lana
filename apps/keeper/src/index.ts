@@ -97,6 +97,23 @@ app.get("/swap-quote", async (c) => {
 
 app.get("/stats", (c) => c.json(indexer.summary()));
 
+const proveHits = new Map<string, number[]>();
+app.post("/prove", async (c) => {
+  const ip = c.req.header("x-forwarded-for")?.split(",")[0].trim() ?? "local";
+  const hits = (proveHits.get(ip) ?? []).filter((t) => Date.now() - t < 600_000);
+  if (hits.length >= 10) return c.json({ error: "rate limited: 10 proof searches per 10 minutes" }, 429);
+  hits.push(Date.now());
+  proveHits.set(ip, hits);
+  const b = await c.req.json().catch(() => ({}));
+  try {
+    const owner = new PublicKey(b.owner).toBase58();
+    const market = new PublicKey(b.market).toBase58();
+    return c.json(await keeper.proveFor(market, owner));
+  } catch (e: any) {
+    return c.json({ error: String(e?.message ?? e).slice(0, 200) }, 400);
+  }
+});
+
 app.get("/replay", async (c) => {
   const side = c.req.query("side") as Side;
   const leverage = Number(c.req.query("leverage"));

@@ -1,7 +1,7 @@
 "use client";
 // Burner wallet: a devnet keypair kept in this browser's local storage, funded by the faucet.
 import { Buffer } from "buffer";
-import { Keypair, Transaction } from "@solana/web3.js";
+import { Keypair, Transaction, VersionedTransaction } from "@solana/web3.js";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 const KEY = "shield.burner.v1";
@@ -14,6 +14,8 @@ type Ctx = {
   refresh: () => Promise<void>;
   faucet: () => Promise<string>;
   signAndSend: (b64: string) => Promise<string>;
+  /** Signs and sends versioned transactions one after another; returns the last signature. */
+  signAndSendAll: (b64s: string[]) => Promise<string>;
   newBurner: () => void;
 };
 
@@ -75,6 +77,22 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     [keypair, refresh],
   );
 
+  const signAndSendAll = useCallback(
+    async (b64s: string[]) => {
+      if (!keypair) throw new Error("wallet not ready");
+      let last = "";
+      for (const b64 of b64s) {
+        const tx = VersionedTransaction.deserialize(Buffer.from(b64, "base64"));
+        tx.sign([keypair]);
+        const r = await api<{ signature: string }>("/api/send", { method: "POST", body: JSON.stringify({ tx: Buffer.from(tx.serialize()).toString("base64"), versioned: true }) });
+        last = r.signature;
+      }
+      void refresh();
+      return last;
+    },
+    [keypair, refresh],
+  );
+
   const newBurner = useCallback(() => {
     if (!confirm("Start a new burner wallet? This browser will forget the current one, along with its funds and shields.")) return;
     const kp = Keypair.generate();
@@ -83,7 +101,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setBal({ sol: null, usdc: null });
   }, []);
 
-  const value = useMemo(() => ({ keypair, address, ...bal, refresh, faucet, signAndSend, newBurner }), [keypair, address, bal, refresh, faucet, signAndSend, newBurner]);
+  const value = useMemo(() => ({ keypair, address, ...bal, refresh, faucet, signAndSend, signAndSendAll, newBurner }), [keypair, address, bal, refresh, faucet, signAndSend, signAndSendAll, newBurner]);
   return <WalletCtx.Provider value={value}>{children}</WalletCtx.Provider>;
 }
 

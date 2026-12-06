@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { api, useWallet } from "@/lib/wallet";
+import { ProveButton } from "@/components/ProveButton";
 import { TradeSheet, TradeTarget } from "@/components/TradeSheet";
 import { explorerTx, localTime, pct, usd, usdc } from "@/lib/format";
 
@@ -84,6 +85,11 @@ export default function Markets() {
         )}
       </div>
       {!data && <p className="muted">{err ?? "Loading…"}</p>}
+      {msg && (
+        <div className={`msg ${msg.ok ? "good" : "bad"}`} style={{ marginTop: 0, marginBottom: 24 }}>
+          {msg.text} {msg.sig && <a href={explorerTx(msg.sig)} target="_blank" rel="noreferrer">View transaction</a>}
+        </div>
+      )}
 
       <div className="stack">
         {data && core.length >= 3 && (
@@ -114,11 +120,6 @@ export default function Markets() {
                 Your trades<span className="count">{holdings.length}</span>
               </h2>
             </div>
-            {msg && (
-              <div className={`msg ${msg.ok ? "good" : "bad"}`} style={{ marginTop: 0, marginBottom: 16 }}>
-                {msg.text} {msg.sig && <a href={explorerTx(msg.sig)} target="_blank" rel="noreferrer">View transaction</a>}
-              </div>
-            )}
             <table>
               <thead>
                 <tr>
@@ -212,7 +213,8 @@ export default function Markets() {
                       <td className="num r secondary">{m.shieldCount > 0 ? `${m.shieldCount} · ${usdc(m.totalCover)}` : "—"}</td>
                       <td>{m.status === "Touched" ? <span className="state good">Touched at {usd(m.touchPrice)}</span> : <span className="state live">Open</span>}</td>
                       <td className="r">
-                        {m.status === "Open" && (
+                        {m.status === "Open" && Date.now() / 1000 > m.expiryTs && <ProveButton market={m.address} onResult={setMsg} />}
+                        {m.status === "Open" && Date.now() / 1000 <= m.expiryTs && (
                           <button className="small" onClick={() => setTrade({ market: m.address, direction: m.direction, strike: m.strike, expiryTs: m.expiryTs })}>
                             Trade
                           </button>

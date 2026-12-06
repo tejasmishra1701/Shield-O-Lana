@@ -205,3 +205,13 @@ export async function sendSigned(b64: string) {
   if (res.value.err) throw new Error(`transaction failed: ${JSON.stringify(res.value.err)}`);
   return sig;
 }
+
+/** Sends a signed versioned transaction (the Pyth receiver builds those) and waits for it to confirm. */
+export async function sendSignedVersioned(b64: string) {
+  const { conn } = chain();
+  const latest = await conn.getLatestBlockhash("confirmed");
+  const sig = await conn.sendRawTransaction(Buffer.from(b64, "base64"), { skipPreflight: false, preflightCommitment: "confirmed" });
+  const res = await conn.confirmTransaction({ signature: sig, ...latest }, "confirmed");
+  if (res.value.err) throw new Error(`transaction failed: ${JSON.stringify(res.value.err)}`);
+  return sig;
+}

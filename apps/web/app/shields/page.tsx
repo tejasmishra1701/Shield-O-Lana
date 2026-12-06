@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, useWallet } from "@/lib/wallet";
 import { countdown, explorerTx, localTime, usd, usdc } from "@/lib/format";
+import { ProveButton } from "@/components/ProveButton";
 import { TradeSheet, TradeTarget } from "@/components/TradeSheet";
 
 type Row = {
@@ -164,6 +165,8 @@ export default function Shields() {
                         {s === "Sold" && <>Sold back to the pool before expiry</>}
                       </td>
                       <td className="r">
+                        <div className="row-actions">
+                        {(s === "Active" || (s === "Awaiting resolution" && r.status === "Open")) && <ProveButton market={r.barrierMarket} onResult={(m) => (setMsg(m), void load())} />}
                         {(s === "Active" || s === "Touched") && r.expiryTs - now > 30 && (
                           <button className="small" onClick={() => setSell({ market: r.barrierMarket, direction: r.direction, strike: r.strike, expiryTs: r.expiryTs, sell: { side: "yes", amount: r.yes } })}>
                             {s === "Touched" ? "Sell now" : "Sell"}
@@ -174,6 +177,7 @@ export default function Shields() {
                             {busy === r.shield ? "Claiming…" : `Claim ${usdc(r.yes)}`}
                           </button>
                         )}
+                        </div>
                       </td>
                     </tr>
                   );

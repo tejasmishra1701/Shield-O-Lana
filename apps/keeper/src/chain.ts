@@ -86,6 +86,15 @@ export class Chain {
     return { priceE8, price: fromE8(priceE8), publishTime: p.publish_time, data: r.binary.data };
   }
 
+  /** The signed Pyth update nearest after `t` (Hermes serves history, so a past wick can still be proven). */
+  async priceAt(t: number): Promise<LatestPrice> {
+    const r = await this.hermes.getPriceUpdatesAtTimestamp(t, [SOL_FEED], { encoding: "base64", parsed: true });
+    const p = r.parsed[0].price;
+    if (p.expo !== -8) throw new Error(`unexpected Pyth exponent ${p.expo}`);
+    const priceE8 = BigInt(p.price);
+    return { priceE8, price: fromE8(priceE8), publishTime: p.publish_time, data: r.binary.data };
+  }
+
   async barrierMarkets(): Promise<BarrierView[]> {
     const all = await this.program.account.barrierMarket.all();
     return all.map(({ publicKey, account: a }: any) => {
@@ -227,12 +236,12 @@ export class Chain {
   }
 
   /** create_market + treasury deposit in ONE transaction (SPIKES S2 gotcha). */
-  async createAndSeed(a: { direction: Direction; strikeE8: bigint; expiryTs: number; initialPriceBps: number; name: string; seedUsdc: number }) {
+  async createAndSeed(a: { direction: Direction; strikeE8: bigint; expiryTs: number; initialPriceBps: number; name: string; seedUsdc: number; price?: LatestPrice }) {
     const barrier = this.barrierFor(a.direction, a.strikeE8, a.expiryTs);
     const pmMarket = this.pmMarketFor(barrier);
     const yesMint: PublicKey = this.pm.yesMint(pmMarket);
     const noMint: PublicKey = this.pm.noMint(pmMarket);
-    const latest = await this.latestPrice();
+    const latest = a.price ?? (await this.latestPrice());
     const sigs = await this.withPostedPrice(
       latest.data,
       async (priceUpdate) => {
@@ -273,6 +282,26 @@ export class Chain {
       100_000,
     );
     return sigs[sigs.length - 1];
+  }
+
+  /** The same post-and-touch sequence, built for any wallet to sign and pay for: touch is permissionless. */
+  async touchTxsFor(owner: PublicKey, barrier: string, updateData: string[]): Promise<string[]> {
+    const wallet = { publicKey: owner, signTransaction: async (t: any) => t, signAllTransactions: async (t: any) => t };
+    const receiver = new PythSolanaReceiver({ connection: this.conn, wallet: wallet as any });
+    const builder = receiver.newTransactionBuilder({ closeUpdateAccounts: true });
+    await builder.addPostPriceUpdates(updateData);
+    await builder.addPriceConsumerInstructions(async (getAccount: (id: string) => PublicKey) => [
+      {
+        instruction: await this.program.methods.touch().accounts({ submitter: owner, barrierMarket: new PublicKey(barrier), priceUpdate: getAccount(SOL_FEED) }).instruction(),
+        signers: [],
+        computeUnits: 100_000,
+      },
+    ]);
+    const txs: { tx: any; signers: any[] }[] = await builder.buildVersionedTransactions({ computeUnitPriceMicroLamports: await this.priorityFee(), tightComputeBudget: false });
+    return txs.map(({ tx, signers }) => {
+      if (signers.length) tx.sign(signers);
+      return Buffer.from(tx.serialize()).toString("base64");
+    });
   }
 
   async resolve(barrier: string, pmMarket: string): Promise<string> {

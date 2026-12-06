@@ -27,8 +27,10 @@ import {
   touchProbability,
   weekExpiry,
 } from "@shield/sdk";
+import { PublicKey } from "@solana/web3.js";
 import { BarrierView, Chain, LatestPrice } from "./chain.js";
 import { missingLadderPoints } from "./ladder.js";
+import { Bar, candidateBars, crosses, probeTimes } from "./proof.js";
 import { env, require } from "./env.js";
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -37,6 +39,12 @@ const DEMO_BUCKET = 300;
 const FALLBACK_SIGMA = 0.8;
 const DEMO_MAX_INIT_BPS = 5000;
 const QUOTE_LEAD_SECS = 20;
+/** Phoenix trades a little off the Pyth price, so candles within this of the strike are worth checking. */
+const PROOF_TOLERANCE = 0.0015;
+const PROOF_MAX_PROBES = 20;
+/** While a user holds a proof to sign, the watcher leaves that market alone rather than pay for a duplicate. */
+const PROOF_HOLD_SECS = 25;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class Keeper {
   readonly chain = new Chain();
@@ -48,6 +56,8 @@ export class Keeper {
   private inFlight = new Set<string>();
   private failures = new Map<string, number>();
   private creating: Promise<unknown> = Promise.resolve();
+  private proofHold = new Map<string, number>();
+  private backfilled = new Set<string>();
 
   beat(job: string, ok: boolean, note?: string) {
     this.heartbeats[job] = { at: now(), ok, note };
@@ -198,6 +208,7 @@ export class Keeper {
     const markets = await this.listMarkets(10_000);
     for (const m of markets) {
       if (m.status !== "Open" || this.inFlight.has(m.address)) continue;
+      if ((this.proofHold.get(m.address) ?? 0) > now()) continue;
       if (p.publishTime < m.openTs || p.publishTime > m.expiryTs) continue;
       const crosses = m.direction === "below" ? p.price <= m.strike : p.price >= m.strike;
       if (!crosses) continue;
@@ -219,10 +230,109 @@ export class Keeper {
     this.beat("watcher", true, `price ${p.price} @ ${p.publishTime}`);
   }
 
+  // ---------- late proofs ----------
+
+  private async bars(timeframe: "1m" | "1h", from: number, to: number): Promise<Bar[]> {
+    const { createPhoenixClient } = require("@ellipsis-labs/rise");
+    const c = createPhoenixClient({ apiUrl: env.phoenixApiUrl(), rpcUrl: env.mainnetRpc(), exchangeMetadata: { stream: false } });
+    const r = await c.api.candles().getCandlesV2("SOL", { timeframe, from: from * 1000, to: to * 1000, limit: 2000 });
+    // Lows and highs of both the traded and the mark price: either may be nearer the oracle.
+    return (r.bars ?? []).map((b: any) => ({
+      time: Math.floor(Number(b.time) / 1000),
+      low: Math.min(Number(b.low), Number(b.markLow ?? b.low)),
+      high: Math.max(Number(b.high), Number(b.markHigh ?? b.high)),
+    }));
+  }
+
+  /** A signed Pyth price inside the market's window that reaches its strike, if one can be found. */
+  async findProof(m: Pick<BarrierView, "direction" | "strike" | "openTs" | "expiryTs">) {
+    const from = m.openTs;
+    const to = Math.min(now(), m.expiryTs);
+    const ok = (p: LatestPrice) => p.publishTime >= from && p.publishTime <= m.expiryTs && crosses(m.direction, m.strike, p.price);
+    const latest = await this.latest(0);
+    if (ok(latest)) return { found: true as const, price: latest.price, publishTime: latest.publishTime, data: latest.data, probes: 0 };
+
+    // Narrow down with candles: hours first when the window is long, then minutes.
+    let spans: [number, number][] = [[from, to]];
+    if (to - from > 20 * 3600) {
+      const hours = candidateBars(await this.bars("1h", from, to), m.direction, m.strike, { from, to, period: 3600, tolerance: PROOF_TOLERANCE, max: 3 });
+      spans = hours.map((h) => [Math.max(from, h), Math.min(to, h + 3600)]);
+    }
+    const minutes: Bar[] = [];
+    for (const [a, b] of spans) minutes.push(...(await this.bars("1m", a, b)));
+    const picks = candidateBars(minutes, m.direction, m.strike, { from, to, period: 60, tolerance: PROOF_TOLERANCE, max: 6 });
+
+    // Probe Hermes one timestamp at a time, deepest minute first: the free key is rate limited and the watcher shares it.
+    const times = picks.flatMap((minute) => probeTimes(minute, { from, to, period: 60, step: 6 })).slice(0, PROOF_MAX_PROBES);
+    let probes = 0;
+    let misses = 0;
+    let closest: number | null = null;
+    for (const t of times) {
+      const p = await this.chain.priceAt(t).catch(() => null);
+      probes++;
+      await sleep(300);
+      if (!p) {
+        if (++misses >= 3) break;
+        continue;
+      }
+      misses = 0;
+      if (ok(p)) return { found: true as const, price: p.price, publishTime: p.publishTime, data: p.data, probes };
+      if (p.publishTime >= from && p.publishTime <= m.expiryTs && (closest == null || Math.abs(p.price - m.strike) < Math.abs(closest - m.strike))) closest = p.price;
+    }
+    return { found: false as const, probes, closest };
+  }
+
+  /** "Prove a touch": finds the proof and returns the transactions for `owner` to sign and send. */
+  async proveFor(market: string, owner: string) {
+    const m = (await this.listMarkets(0)).find((x) => x.address === market);
+    if (!m) throw new Error("unknown market");
+    if (m.status !== "Open") return { found: false as const, reason: m.status === "Touched" || m.touchPrice != null ? "already_touched" : "resolved", strike: m.strike };
+    if (now() > m.expiryTs + TOUCH_GRACE) return { found: false as const, reason: "grace_over", strike: m.strike };
+    // One hold per market, taken before the search so the watcher does not race the user's own proof.
+    const first = !this.proofHold.has(m.address);
+    if (first) this.proofHold.set(m.address, now() + PROOF_HOLD_SECS);
+    try {
+      const r = await this.findProof(m);
+      if (!r.found) {
+        if (first) this.proofHold.delete(m.address);
+        return { found: false as const, reason: "no_price", strike: m.strike, probes: r.probes, closest: r.closest };
+      }
+      const txs = await this.chain.touchTxsFor(new PublicKey(owner), m.address, r.data);
+      if (first) this.proofHold.set(m.address, now() + PROOF_HOLD_SECS);
+      return { found: true as const, strike: m.strike, direction: m.direction, price: r.price, publishTime: r.publishTime, txs };
+    } catch (e) {
+      if (first) this.proofHold.delete(m.address);
+      throw e;
+    } finally {
+      this.marketsAt = 0;
+    }
+  }
+
+  /** During the grace period, look once for a touch the watcher missed (a wick between polls, or downtime). */
+  private async backfill(markets: BarrierView[], t: number) {
+    for (const m of markets) {
+      if (m.status !== "Open" || t <= m.expiryTs || t > m.expiryTs + TOUCH_GRACE || this.backfilled.has(m.address)) continue;
+      this.backfilled.add(m.address);
+      try {
+        const r = await this.findProof(m);
+        if (!r.found) {
+          log("backfill", `${m.direction} ${m.strike}: no touch found (${r.probes} probes, closest ${r.closest ?? "n/a"})`);
+          continue;
+        }
+        const sig = await this.chain.touch(m.address, r.data);
+        m.status = "Touched";
+        log("backfill", `touched ${m.direction} ${m.strike} at ${r.price} (publish ${r.publishTime}) tx=${sig}`);
+      } catch (e: any) {
+        log("backfill", `${m.address} failed: ${String(e.message ?? e).slice(0, 200)}`);
+      }
+    }
+  }
+
   /** Every minute: resolve past-expiry markets, then recycle the treasury's LP position. */
   async resolverJob() {
     const t = now();
     const markets = await this.listMarkets(0);
+    await this.backfill(markets, t);
     let n = 0;
     for (const m of markets) {
       const due = (m.status === "Touched" && t > m.expiryTs) || (m.status === "Open" && t > m.expiryTs + TOUCH_GRACE);
