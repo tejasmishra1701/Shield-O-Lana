@@ -11,7 +11,7 @@ import {
   TransactionInstruction,
 } from "@solana/web3.js";
 import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { authorityPda, shieldPda } from "@shield/sdk";
+import { authorityPda, lpEstimate, shieldPda } from "@shield/sdk";
 import idl from "@shield/sdk/idl/shield.json";
 
 const require = createRequire(import.meta.url);
@@ -214,4 +214,115 @@ export async function sendSignedVersioned(b64: string) {
   const res = await conn.confirmTransaction({ signature: sig, ...latest }, "confirmed");
   if (res.value.err) throw new Error(`transaction failed: ${JSON.stringify(res.value.err)}`);
   return sig;
+}
+
+// ---------- open liquidity (Earn) ----------
+
+const { i80f48ToNumber } = require("@pm-amm/sdk/math");
+
+/** Every pool that takes deposits, with the owner's liquidity position in each. */
+export async function poolsFor(owner: PublicKey | null) {
+  const { pm } = chain();
+  const body = (await keeper("/markets")).body;
+  const markets: any[] = body.markets ?? [];
+  const now = Date.now() / 1000;
+  const mine = new Map<string, any>();
+  if (owner) {
+    const rows: any[] = await (pm.program.account as any).lpPosition.all([{ memcmp: { offset: 8, bytes: owner.toBase58() } }]);
+    for (const r of rows) mine.set(r.account.market.toBase58(), r.account);
+  }
+  const out = [];
+  for (const m of markets) {
+    const lp = mine.get(m.pmMarket);
+    const open = m.status === "Open" && m.tradable !== false && m.expiryTs - now > LP_MIN_LEFT_SECS;
+    if (!open && !lp) continue;
+    let position = null;
+    if (lp) {
+      const mk: any = await pm.fetchMarket(new PublicKey(m.pmMarket));
+      const live = m.reserveYes != null;
+      // Resolved markets no longer report reserves: fall back to the stored ones.
+      const reserveYes = live ? m.reserveYes * 1e6 : i80f48ToNumber(mk.reserveYes);
+      const reserveNo = live ? m.reserveNo * 1e6 : i80f48ToNumber(mk.reserveNo);
+      const price = m.status === "Touched" || m.status === "ResolvedYes" ? 1 : m.status === "ResolvedNo" ? 0 : (m.poolPrice ?? NaN);
+      const e = lpEstimate({
+        shares: BigInt(lp.shares.toString()),
+        totalShares: BigInt(mk.totalLpShares.toString()),
+        reserveYes,
+        reserveNo,
+        excessYes: Number(lp.excessYes),
+        excessNo: Number(lp.excessNo),
+        price,
+        cumYesPerShare: BigInt(mk.cumYesPerShare.toString()),
+        cumNoPerShare: BigInt(mk.cumNoPerShare.toString()),
+        yesCheckpoint: BigInt(lp.yesPerShareCheckpoint.toString()),
+        noCheckpoint: BigInt(lp.noPerShareCheckpoint.toString()),
+      });
+      // A position in a closed pool with nothing left to collect is finished.
+      if (!open && e.value < 0.005e6 && m.status.startsWith("Resolved")) continue;
+      position = { deposited: Number(lp.collateralDeposited) / 1e6, share: e.share, yes: e.yes / 1e6, no: e.no / 1e6, value: e.value / 1e6, ifTouch: e.ifTouch / 1e6, ifNoTouch: e.ifNoTouch / 1e6 };
+    }
+    out.push({
+      market: m.address,
+      pmMarket: m.pmMarket,
+      direction: m.direction,
+      strike: m.strike,
+      expiryTs: m.expiryTs,
+      status: m.status,
+      open,
+      poolPrice: m.poolPrice,
+      fairPrice: m.fairPrice,
+      depth: m.reserveYes != null && m.poolPrice != null ? m.reserveYes * m.poolPrice + m.reserveNo * (1 - m.poolPrice) : null,
+      reserveYes: m.reserveYes,
+      reserveNo: m.reserveNo,
+      shieldCount: m.shieldCount,
+      totalCover: m.totalCover,
+      position,
+    });
+  }
+  return { spot: body.spot, pools: out };
+}
+
+/** Deposits stop this close to expiry: the pool has little left to underwrite. */
+const LP_MIN_LEFT_SECS = 3600;
+
+/** Add USDC liquidity to a live pool. */
+export async function buildLpDeposit(owner: PublicKey, pmMarket: PublicKey, usdc: number) {
+  const { pm, mint } = chain();
+  const amount = Math.floor(usdc * 1e6);
+  if (!(amount >= 1e6)) throw new Error("the smallest deposit is 1 USDC");
+  const mk: any = await pm.fetchMarket(pmMarket);
+  if (!mk || mk.resolved) throw new Error("this pool is closed");
+  if (Number(mk.endTs) - Date.now() / 1000 < LP_MIN_LEFT_SECS) throw new Error("this pool is too close to expiry for new deposits");
+  const atas = [mint, pm.yesMint(pmMarket) as PublicKey, pm.noMint(pmMarket) as PublicKey].map((m) => createAssociatedTokenAccountIdempotentInstruction(owner, getAssociatedTokenAddressSync(m, owner), owner, m));
+  return toUnsigned(owner, [...atas, await pm.ix.depositLiquidity({ signer: owner, market: pmMarket, amount })], 1_400_000);
+}
+
+/**
+ * Take a liquidity position out. Before resolution: residuals plus every share, which arrive as YES and NO.
+ * After resolution: residuals and the winning side's payout.
+ */
+export async function buildLpWithdraw(owner: PublicKey, pmMarket: PublicKey) {
+  const { pm, mint } = chain();
+  const [mk, lp]: any[] = await Promise.all([pm.fetchMarket(pmMarket), pm.fetchLpPosition(pmMarket, owner)]);
+  if (!lp) throw new Error("no liquidity position in this pool");
+  const atas = [mint, pm.yesMint(pmMarket) as PublicKey, pm.noMint(pmMarket) as PublicKey].map((m) => createAssociatedTokenAccountIdempotentInstruction(owner, getAssociatedTokenAddressSync(m, owner), owner, m));
+  const ixs = [...atas, await pm.ix.claimLpResiduals({ signer: owner, market: pmMarket })];
+  if (mk.resolved) ixs.push(await pm.ix.claimWinnings({ signer: owner, market: pmMarket }));
+  else if (BigInt(lp.shares.toString()) > 0n) ixs.push(await pm.ix.withdrawLiquidity({ signer: owner, market: pmMarket, sharesToBurn: lp.shares }));
+  return toUnsigned(owner, ixs, 1_000_000);
+}
+
+/** After a withdrawal: turn matched YES and NO back into USDC, 1 USDC a pair. Null when there is no pair. */
+export async function buildLpRedeem(owner: PublicKey, pmMarket: PublicKey) {
+  const { conn, pm } = chain();
+  const mk: any = await pm.fetchMarket(pmMarket);
+  if (mk.resolved) return null;
+  const [yes, no] = await Promise.all(
+    [pm.yesMint(pmMarket) as PublicKey, pm.noMint(pmMarket) as PublicKey].map((m) =>
+      conn.getTokenAccountBalance(getAssociatedTokenAddressSync(m, owner)).then((b) => BigInt(b.value.amount)).catch(() => 0n),
+    ),
+  );
+  const pairs = yes < no ? yes : no;
+  if (pairs <= 0n) return null;
+  return toUnsigned(owner, [await pm.ix.redeemPair({ signer: owner, market: pmMarket, amount: pairs.toString() })], 300_000);
 }

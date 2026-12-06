@@ -12,6 +12,8 @@ const indexer = new Indexer(keeper.chain);
 const TREASURY_DRIP_USDC = 20;
 const TREASURY_FLOOR_USDC = 100;
 const SOL_DRIP = 0.02;
+const PM_AMM_FAUCET = "https://pm-amm-devnet.vercel.app/api/faucet";
+const TREASURY_REFILL_BELOW_USDC = 500;
 const app = new Hono();
 const startedAt = Date.now();
 const json = (x: unknown) => JSON.parse(JSON.stringify(x, (_k, v) => (typeof v === "bigint" ? v.toString() : v)));
@@ -204,7 +206,7 @@ app.post("/faucet", async (c) => {
   faucetHits.set(key, Date.now());
   const out: Record<string, unknown> = {};
   // mUSDC: the pm-AMM faucet first; when it is capped, a small drip from the treasury.
-  const r = await fetch("https://pm-amm-devnet.vercel.app/api/faucet", {
+  const r = await fetch(PM_AMM_FAUCET, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ wallet: key }),
@@ -237,6 +239,14 @@ async function main() {
   every("resolver", 60_000, () => keeper.resolverJob());
   every("ladder", 15 * 60_000, () => keeper.ladderJob());
   every("rebalancer", 5 * 60_000, () => keeper.rebalancerJob());
+  // The treasury refills itself from the pm-AMM devnet faucet (1,000 mUSDC per wallet per hour) when it runs low.
+  every("treasury", 20 * 60_000, async () => {
+    const bal = await keeper.chain.balances();
+    if (bal.musdc >= TREASURY_REFILL_BELOW_USDC) return keeper.beat("treasury", true, `holds ${bal.musdc.toFixed(2)}`);
+    const r = await fetch(PM_AMM_FAUCET, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ wallet: keeper.chain.keeper.publicKey.toBase58() }) });
+    const body: any = await r.json().catch(() => ({}));
+    keeper.beat("treasury", r.ok && !body.error, r.ok && !body.error ? `holds ${bal.musdc.toFixed(2)}, claimed ${body.amount}` : `holds ${bal.musdc.toFixed(2)}, faucet: ${body.error ?? r.status}`);
+  });
   every("indexer", 90_000, async () => keeper.beat("indexer", true, await indexer.run(await keeper.listMarkets())));
 }
 

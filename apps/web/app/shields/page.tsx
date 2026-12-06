@@ -92,9 +92,9 @@ export default function Shields() {
     }
   }
 
-  const active = rows?.filter((r) => ["Active", "Touched", "Awaiting resolution"].includes(stateOf(r, now))) ?? [];
+  const active = rows?.filter((r) => ["Active", "Awaiting resolution"].includes(stateOf(r, now))) ?? [];
   const held = active.reduce((s, r) => s + (r.yes > 0 ? r.yes : r.cover), 0);
-  const claimable = rows?.filter((r) => stateOf(r, now) === "Claimable").reduce((s, r) => s + r.yes, 0) ?? 0;
+  const claimable = rows?.filter((r) => ["Claimable", "Touched"].includes(stateOf(r, now))).reduce((s, r) => s + r.yes, 0) ?? 0;
   const paid = rows?.reduce((s, r) => s + r.premium, 0) ?? 0;
 
   return (
@@ -120,7 +120,7 @@ export default function Shields() {
           <div className="stat">
             <div className="label">Ready to claim</div>
             <div className={`value ${claimable > 0 ? "good" : ""}`}>{usdc(claimable)}</div>
-            <div className="meta">From touched shields after expiry</div>
+            <div className="meta">From touched shields, payable now</div>
           </div>
           <div className="stat">
             <div className="label">Premiums paid</div>
