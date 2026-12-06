@@ -127,7 +127,7 @@ export function ShieldSheet({ position, spot, onClose }: { position: ManualPosit
       <div className="sheet" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-h">
           <span className="meta">
-            SOL {position.side} · {position.leverage}x · entry {usd(position.entry)}
+            SOL {position.side} · {Number(position.leverage.toFixed(1))}x · entry {usd(position.entry)}
           </span>
           <button className="icon ghost" onClick={onClose} aria-label="Close">
             <X size={16} strokeWidth={1.5} />

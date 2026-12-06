@@ -147,3 +147,11 @@ Script `scripts/spike-s2-lifecycle.ts`, market `FXeyooJBzzdWWse5rLmZqtaXuSjv8cba
   - `packages/sdk/dist` is git-ignored, so the web `build` script runs `pnpm --filter @shield/sdk build` first.
   - **Vercel functions do not allow `require()` of ES modules**, even on Node 26: `rpc-websockets@9` (under `@solana/web3.js`) does `require('uuid')` and `uuid@14` is ESM-only, so every API route returned 500. Fallback applied: root pnpm override `"rpc-websockets>uuid": "^11.1.0"` (uuid 11 still ships CJS and `v1`). Reproduced and verified locally with `node --no-experimental-require-module`. `apps/web` also pins `engines.node` to `22.x`.
 - Public URL, fresh burner, UI only: faucet (pm-AMM faucet, 1000 mUSDC) -> demo position -> create Demo market through the hosted keeper -> buy 10 YES cover for 5.27 mUSDC (`z2EyoRqK…`) -> My Shields shows Active. The hosted watcher touched the market at 61.5210 (strike 61.54) and the resolver resolved it YES at expiry. Claim from the UI (`51QM2tnp…`): balance 994.73 -> 1004.74 mUSDC, +10.00 for 10.0046 YES.
+
+## M4 Phoenix positions — PASS 2026-12-07
+
+- Keeper `GET /positions?wallet=` reads the trader snapshot through the Rise SDK and asks Hawkeye for each SOL position's liquidation price (about 2.7 s per wallet, cached 15 s); the API's own figure is the fallback. Only SOL is looked up: market-maker wallets hold dozens of markets and one simulation each exhausts the free RPC. The web route `/api/positions` proxies the keeper, so Vercel needs no mainnet key.
+- Public URL, Watch address `Gotk7LFnfYmSpEUei9MD5Yoi6tpnSA5F3vqhvN8QKGZ3`: long 268.78 SOL, entry 61.63, collateral 11,804.41, liquidation 18.08 (Hawkeye) against 18.07 from Phoenix's API, a 0.06% difference. Shield prefills from it (cover = subaccount collateral, clamped by the pool).
+- Compared against Phoenix's API, not its web UI (another wallet's UI is not visible).
+- Not built: the Connected wallet mode (wallet-adapter). Watch address covers reading any wallet; signing stays with the devnet burner.
+- `scripts/find-phoenix-wallet.ts [maxDistancePct] [fills]` finds wallets with an open SOL perp from recent fills. Most recent fills come from a handful of bots with tiny positions.
