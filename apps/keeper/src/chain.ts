@@ -312,15 +312,81 @@ export class Chain {
     return this.send([ix], 200_000);
   }
 
+  /**
+   * Instant claim (SPEC Section 5): once a market is touched its NO tokens are worthless, so the treasury
+   * hands the shield's owner one NO per YES and the owner redeems each pair for 1 USDC straight away,
+   * without waiting for expiry. One transaction, signed by the treasury here and by the owner after.
+   */
+  async instantClaimTx(ownerKey: string, shieldKey: string) {
+    const owner = new PublicKey(ownerKey);
+    const shield = new PublicKey(shieldKey);
+    const s: any = await this.program.account.shield.fetch(shield);
+    if (!s.owner.equals(owner)) throw new Error("not your shield");
+    if (s.claimed) throw new Error("this shield is already claimed");
+    const b: any = await this.program.account.barrierMarket.fetch(s.barrierMarket);
+    const status = STATUS[b.status as number];
+    if (status !== "Touched") throw new Error(status === "ResolvedYes" ? "the market has resolved: use the normal claim" : "the market has not been touched");
+    const market: PublicKey = b.pmMarket;
+    const yesMint: PublicKey = this.pm.yesMint(market);
+    const noMint: PublicKey = this.pm.noMint(market);
+    const k = this.keeper.publicKey;
+    const raw = (ata: PublicKey) => this.conn.getTokenAccountBalance(ata).then((x) => BigInt(x.value.amount)).catch(() => 0n);
+    const yes = await raw(getAssociatedTokenAddressSync(yesMint, owner));
+    if (yes === 0n) throw new Error("no YES shares left to claim");
+    const treasuryNo = getAssociatedTokenAddressSync(noMint, k);
+    let no = await raw(treasuryNo);
+    if (no < yes) {
+      // The treasury's NO sits in the pool as LP residuals until it is claimed.
+      const atas = [createAssociatedTokenAccountIdempotentInstruction(k, getAssociatedTokenAddressSync(yesMint, k), k, yesMint), createAssociatedTokenAccountIdempotentInstruction(k, treasuryNo, k, noMint)];
+      await this.send([...atas, await this.pm.ix.claimLpResiduals({ signer: k, market })], 300_000).catch(() => undefined);
+      no = await raw(treasuryNo);
+      if (no < yes) {
+        // Still short (a pool seeded near 50% has few residuals): the market is decided, so pull the
+        // treasury's liquidity out. That returns the pool's NO and stops the stale pool selling YES under 1.
+        const lp = await this.pm.fetchLpPosition(market, k).catch(() => null);
+        if (lp && BigInt(lp.shares.toString()) > 0n) {
+          await this.send([...atas, await this.pm.ix.withdrawLiquidity({ signer: k, market, sharesToBurn: lp.shares })], 400_000).catch(() => undefined);
+          no = await raw(treasuryNo);
+        }
+      }
+    }
+    const amount = yes < no ? yes : no;
+    if (amount === 0n) throw new Error("the treasury holds no NO for this market; sell the cover or claim after expiry");
+    const full = amount === yes;
+    const ownerNo = getAssociatedTokenAddressSync(noMint, owner);
+    const ixs: TransactionInstruction[] = [
+      ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 }),
+      ComputeBudgetProgram.setComputeUnitPrice({ microLamports: await this.priorityFee() }),
+      createAssociatedTokenAccountIdempotentInstruction(owner, ownerNo, owner, noMint),
+      createAssociatedTokenAccountIdempotentInstruction(owner, getAssociatedTokenAddressSync(this.mint, owner), owner, this.mint),
+      createTransferInstruction(treasuryNo, ownerNo, k, amount),
+      await this.pm.ix.redeemPair({ signer: owner, market, amount: new BN(amount.toString()) }),
+    ];
+    // A partial payout leaves the shield open, so the rest can still be claimed at expiry.
+    if (full) ixs.push(await this.program.methods.markClaimed().accounts({ owner, barrierMarket: s.barrierMarket, shield }).instruction());
+    const tx = new Transaction().add(...ixs);
+    tx.feePayer = owner;
+    const bh = await this.conn.getLatestBlockhash("confirmed");
+    tx.recentBlockhash = bh.blockhash;
+    tx.lastValidBlockHeight = bh.lastValidBlockHeight;
+    tx.partialSign(this.keeper);
+    return { tx: tx.serialize({ requireAllSignatures: false }).toString("base64"), amount: Number(amount) / 1e6, full };
+  }
+
   /** After resolution: pull the treasury's LP residuals and redeem winning tokens back to mUSDC. */
   async recycle(pmMarket: string): Promise<string | null> {
     const market = new PublicKey(pmMarket);
     const lp = await this.pm.fetchLpPosition(market, this.keeper.publicKey);
-    if (!lp) return null;
     const p = this.keeper.publicKey;
     const yesMint: PublicKey = this.pm.yesMint(market);
     const noMint: PublicKey = this.pm.noMint(market);
     const atas = [yesMint, noMint].map((m) => createAssociatedTokenAccountIdempotentInstruction(p, getAssociatedTokenAddressSync(m, p), p, m));
+    if (!lp) {
+      // Liquidity was already withdrawn for an instant claim; the treasury may still hold winning tokens.
+      const held = await Promise.all([yesMint, noMint].map((m) => this.conn.getTokenAccountBalance(getAssociatedTokenAddressSync(m, p)).then((x) => BigInt(x.value.amount)).catch(() => 0n)));
+      if (held[0] === 0n && held[1] === 0n) return null;
+      return this.send([...atas, await this.pm.ix.claimWinnings({ signer: p, market })], 300_000).catch(() => null);
+    }
     const ixs: TransactionInstruction[] = [...atas];
     // Residuals before withdraw: withdrawing every share closes the LpPosition account.
     ixs.push(await this.pm.ix.claimLpResiduals({ signer: p, market }));

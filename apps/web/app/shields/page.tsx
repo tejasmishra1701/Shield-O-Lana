@@ -24,6 +24,8 @@ type Row = {
 type State = "Active" | "Touched" | "Claimable" | "Claimed" | "Expired" | "Awaiting resolution" | "Sold";
 
 function stateOf(r: Row, now: number): State {
+  // Claimed covers both paths: at the touch (instant claim) and after resolution.
+  if (r.claimed) return "Claimed";
   // The cover was sold back to the pool before it paid.
   if (r.yes < 0.000001 && !r.claimed && r.status !== "ResolvedNo") return "Sold";
   if (r.status === "ResolvedYes") return r.claimed ? "Claimed" : "Claimable";
@@ -74,6 +76,22 @@ export default function Shields() {
     }
   }
 
+  /** Paid at the touch: the treasury supplies the worthless NO side and each YES + NO pair redeems for 1 USDC. */
+  async function claimNow(r: Row) {
+    setBusy(r.shield);
+    setMsg(null);
+    try {
+      const q = await api<{ tx: string; amount: number; full: boolean }>("/api/tx/instant-claim", { method: "POST", body: JSON.stringify({ owner: w.address, shield: r.shield }) });
+      const sig = await w.signAndSend(q.tx);
+      setMsg({ ok: true, text: `Paid ${usdc(q.amount)} at the touch, without waiting for expiry.${q.full ? "" : " The rest pays at expiry."}`, sig });
+      await load();
+    } catch (e: any) {
+      setMsg({ ok: false, text: e.message });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   const active = rows?.filter((r) => ["Active", "Touched", "Awaiting resolution"].includes(stateOf(r, now))) ?? [];
   const held = active.reduce((s, r) => s + (r.yes > 0 ? r.yes : r.cover), 0);
   const claimable = rows?.filter((r) => stateOf(r, now) === "Claimable").reduce((s, r) => s + r.yes, 0) ?? 0;
@@ -84,7 +102,7 @@ export default function Shields() {
       <div className="head">
         <div>
           <h1>My Shields</h1>
-          <p className="sub">Shields held by this burner wallet. A touched shield pays 1 USDC per share after expiry</p>
+          <p className="sub">Shields held by this wallet. A touched shield pays 1 USDC per share, claimable from the moment of the touch</p>
         </div>
       </div>
       {msg && (
@@ -154,7 +172,7 @@ export default function Shields() {
                         )}
                         {s === "Touched" && (
                           <>
-                            Touched at <span className="mono">{usd(r.touchPrice)}</span>, {r.touchTime ? localTime(r.touchTime) : ""} · pays in <span className="mono">{countdown(r.expiryTs, now)}</span>
+                            Touched at <span className="mono">{usd(r.touchPrice)}</span>, {r.touchTime ? localTime(r.touchTime) : ""} · claim now, no need to wait for expiry
                           </>
                         )}
                         {s === "Awaiting resolution" &&
@@ -167,9 +185,14 @@ export default function Shields() {
                       <td className="r">
                         <div className="row-actions">
                         {(s === "Active" || (s === "Awaiting resolution" && r.status === "Open")) && <ProveButton market={r.barrierMarket} onResult={(m) => (setMsg(m), void load())} />}
-                        {(s === "Active" || s === "Touched") && r.expiryTs - now > 30 && (
+                        {s === "Active" && r.expiryTs - now > 30 && (
                           <button className="small" onClick={() => setSell({ market: r.barrierMarket, direction: r.direction, strike: r.strike, expiryTs: r.expiryTs, sell: { side: "yes", amount: r.yes } })}>
-                            {s === "Touched" ? "Sell now" : "Sell"}
+                            Sell
+                          </button>
+                        )}
+                        {(s === "Touched" || (s === "Awaiting resolution" && r.status === "Touched")) && (
+                          <button className="primary small" onClick={() => claimNow(r)} disabled={busy === r.shield}>
+                            {busy === r.shield ? "Claiming…" : `Claim ${usdc(r.yes)} now`}
                           </button>
                         )}
                         {s === "Claimable" && (

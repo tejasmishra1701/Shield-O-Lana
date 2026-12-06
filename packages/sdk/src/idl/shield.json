@@ -214,7 +214,8 @@
     {
       "name": "mark_claimed",
       "docs": [
-        "Bookkeeping only; sent in the same transaction as pm-AMM claim_winnings."
+        "Bookkeeping only. Sent in the same transaction as the payout: pm-AMM redeem_pair from the",
+        "moment of the touch (instant claim), or claim_winnings once the market has resolved YES."
       ],
       "discriminator": [
         41,
@@ -800,6 +801,11 @@
       "code": 6025,
       "name": "Overflow",
       "msg": "Arithmetic overflow"
+    },
+    {
+      "code": 6026,
+      "name": "NotTouched",
+      "msg": "Market has not been touched"
     }
   ],
   "types": [

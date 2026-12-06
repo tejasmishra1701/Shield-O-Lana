@@ -231,9 +231,11 @@ pub mod shield {
         Ok(())
     }
 
-    /// Bookkeeping only; sent in the same transaction as pm-AMM claim_winnings.
+    /// Bookkeeping only. Sent in the same transaction as the payout: pm-AMM redeem_pair from the
+    /// moment of the touch (instant claim), or claim_winnings once the market has resolved YES.
     pub fn mark_claimed(ctx: Context<MarkClaimed>) -> Result<()> {
-        require!(ctx.accounts.barrier_market.status == status::RESOLVED_YES, ShieldError::NotResolvedYes);
+        let st = ctx.accounts.barrier_market.status;
+        require!(st == status::TOUCHED || st == status::RESOLVED_YES, ShieldError::NotTouched);
         let s = &mut ctx.accounts.shield;
         require!(!s.claimed, ShieldError::AlreadyClaimed);
         s.claimed = true;

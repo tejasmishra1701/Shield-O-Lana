@@ -613,3 +613,76 @@ fn admin_is_recorded() {
     assert_eq!(pk(&cfg.keeper), env.keeper.pubkey());
     assert_eq!(cfg.touch_grace_secs, GRACE);
 }
+
+// ---------------------------------------------------------------- mark_claimed (instant claim)
+
+fn mark_claimed(env: &mut Env, c: &Created, owner: &Keypair, shield_id: u64) -> Result<(), String> {
+    let shield_pda = pda(&[b"shield", c.barrier.as_ref(), owner.pubkey().as_ref(), &shield_id.to_le_bytes()], &program_id());
+    let ix = Instruction {
+        program_id: program_id(),
+        accounts: shield::accounts::MarkClaimed { owner: apk(&owner.pubkey()), barrier_market: apk(&c.barrier), shield: apk(&shield_pda) }
+            .to_account_metas(None)
+            .into_iter()
+            .map(meta)
+            .collect(),
+        data: shield::instruction::MarkClaimed {}.data(),
+    };
+    send(&mut env.svm, &[ix, cu_limit(60_000 + shield_id as u32)], owner, &[])
+}
+
+fn shield_state(env: &Env, c: &Created, owner: &Keypair, shield_id: u64) -> ShieldAcct {
+    let shield_pda = pda(&[b"shield", c.barrier.as_ref(), owner.pubkey().as_ref(), &shield_id.to_le_bytes()], &program_id());
+    anchor_lang::AccountDeserialize::try_deserialize(&mut env.svm.get_account(&shield_pda).unwrap().data.as_slice()).unwrap()
+}
+
+#[test]
+fn mark_claimed_rejects_an_open_market() {
+    let mut env = setup();
+    let c = create_default(&mut env);
+    let owner = funded_owner(&mut env);
+    let yes = set_token_account(&mut env.svm, &yes_mint_of(&c), &owner.pubkey(), 10_000_000);
+    record(&mut env, &c, &owner, yes, 1, 10_000_000).unwrap();
+    expect_err(mark_claimed(&mut env, &c, &owner, 1), "NotTouched");
+    assert!(!shield_state(&env, &c, &owner, 1).claimed);
+}
+
+#[test]
+fn mark_claimed_is_allowed_from_the_touch_before_expiry_and_only_once() {
+    let mut env = setup();
+    let c = create_default(&mut env);
+    let owner = funded_owner(&mut env);
+    let yes = set_token_account(&mut env.svm, &yes_mint_of(&c), &owner.pubkey(), 10_000_000);
+    record(&mut env, &c, &owner, yes, 1, 10_000_000).unwrap();
+    set_time(&mut env.svm, T0 + 100);
+    touch_with(&mut env, &c.barrier, SOL_FEED, 130 * E8, -8, T0 + 50, true).unwrap();
+    assert_eq!(barrier_state(&env, &c.barrier).status, status::TOUCHED);
+    mark_claimed(&mut env, &c, &owner, 1).unwrap();
+    assert!(shield_state(&env, &c, &owner, 1).claimed);
+    let again = mark_claimed(&mut env, &c, &owner, 1);
+    assert!(again.is_err(), "a second claim must fail");
+}
+
+#[test]
+fn mark_claimed_rejects_someone_elses_shield() {
+    let mut env = setup();
+    let c = create_default(&mut env);
+    let owner = funded_owner(&mut env);
+    let thief = funded_owner(&mut env);
+    let yes = set_token_account(&mut env.svm, &yes_mint_of(&c), &owner.pubkey(), 10_000_000);
+    record(&mut env, &c, &owner, yes, 1, 10_000_000).unwrap();
+    set_time(&mut env.svm, T0 + 100);
+    touch_with(&mut env, &c.barrier, SOL_FEED, 130 * E8, -8, T0 + 50, true).unwrap();
+    // The thief signs but names the owner's shield.
+    let shield_pda = pda(&[b"shield", c.barrier.as_ref(), owner.pubkey().as_ref(), &1u64.to_le_bytes()], &program_id());
+    let ix = Instruction {
+        program_id: program_id(),
+        accounts: shield::accounts::MarkClaimed { owner: apk(&thief.pubkey()), barrier_market: apk(&c.barrier), shield: apk(&shield_pda) }
+            .to_account_metas(None)
+            .into_iter()
+            .map(meta)
+            .collect(),
+        data: shield::instruction::MarkClaimed {}.data(),
+    };
+    assert!(send(&mut env.svm, &[ix], &thief, &[]).is_err());
+    assert!(!shield_state(&env, &c, &owner, 1).claimed);
+}

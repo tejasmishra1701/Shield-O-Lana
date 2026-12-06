@@ -54,4 +54,6 @@ pub enum ShieldError {
     InvalidVenue,
     #[msg("Arithmetic overflow")]
     Overflow,
+    #[msg("Market has not been touched")]
+    NotTouched,
 }

@@ -97,6 +97,22 @@ app.get("/swap-quote", async (c) => {
 
 app.get("/stats", (c) => c.json(indexer.summary()));
 
+app.post("/instant-claim", async (c) => {
+  const b = await c.req.json().catch(() => ({}));
+  let owner: string, shield: string;
+  try {
+    owner = new PublicKey(b.owner).toBase58();
+    shield = new PublicKey(b.shield).toBase58();
+  } catch {
+    return c.json({ error: "owner and shield must be base58 public keys" }, 400);
+  }
+  try {
+    return c.json(await keeper.chain.instantClaimTx(owner, shield));
+  } catch (e: any) {
+    return c.json({ error: String(e?.message ?? e).slice(0, 200) }, 400);
+  }
+});
+
 const proveHits = new Map<string, number[]>();
 app.post("/prove", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0].trim() ?? "local";
