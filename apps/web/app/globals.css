@@ -236,3 +236,7 @@ td .caption { margin-top: 4px; }
   .figure { text-align: left; }
   .card { padding: 20px; }
 }
+
+/* Watch address */
+.watch { display: flex; gap: 12px; }
+.watch input { flex: 1; min-width: 0; font-size: 13px; }

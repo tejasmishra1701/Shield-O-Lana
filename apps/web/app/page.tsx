@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useState } from "react";
-import { ArrowDownRight, ArrowUpRight, Plus } from "lucide-react";
-import { Side, estimateLiquidation, selectStrike } from "@shield/sdk";
+import { Plus } from "lucide-react";
+import { Side, estimateLiquidation } from "@shield/sdk";
 import { ManualPosition, loadPositions, savePositions } from "@/lib/positions";
 import { api } from "@/lib/wallet";
-import { pct, usd, usdc } from "@/lib/format";
+import { PhoenixPanel } from "@/components/PhoenixPanel";
+import { usd } from "@/lib/format";
 import { ShieldSheet } from "@/components/ShieldSheet";
-import { Rail } from "@/components/Rail";
+import { PositionRow } from "@/components/PositionRow";
 
 const DEMO = process.env.NEXT_PUBLIC_ENABLE_DEMO === "true";
 
@@ -45,6 +46,7 @@ export default function Positions() {
       </div>
 
       <div className="stack">
+        <PhoenixPanel spot={spot} onShield={setOpen} />
         <ManualForm spot={spot} onAdd={(p) => update([p, ...positions])} />
 
         <section className="card">
@@ -69,42 +71,6 @@ export default function Positions() {
       </div>
       {open && spot != null && <ShieldSheet position={open} spot={spot} onClose={() => setOpen(null)} />}
     </main>
-  );
-}
-
-function PositionRow({ p, spot, onShield, onRemove }: { p: ManualPosition; spot: number | null; onShield: () => void; onRemove: () => void }) {
-  const long = p.side === "long";
-  const dist = spot ? (long ? (spot - p.liq) / spot : (p.liq - spot) / spot) : null;
-  const choice = spot ? selectStrike({ asset: "SOL", side: p.side, liq: p.liq, spot, window: "day" }) : null;
-  const strike = choice?.ok ? choice.strike : null;
-  const Icon = long ? ArrowUpRight : ArrowDownRight;
-  return (
-    <div className="pos">
-      <div className="who">
-        <div className="title">
-          <span className="side">
-            <Icon size={16} strokeWidth={1.5} />
-            SOL {p.side}
-          </span>
-          <span className="muted mono">{p.leverage}x</span>
-        </div>
-        <div className="facts">
-          <span>Margin</span>
-          <span>{usdc(p.margin)}</span>
-          <span>To liquidation</span>
-          <span className={dist != null && dist < 0.01 ? "bad" : ""}>{pct(dist, 2)}</span>
-        </div>
-      </div>
-      <Rail spot={spot} liq={p.liq} entry={p.entry} strike={strike} side={p.side} />
-      <div className="act">
-        <button className="primary small" onClick={onShield}>
-          Shield
-        </button>
-        <button className="ghost small" onClick={onRemove}>
-          Remove
-        </button>
-      </div>
-    </div>
   );
 }
 

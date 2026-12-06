@@ -4,6 +4,7 @@ import { PublicKey } from "@solana/web3.js";
 import { Direction, Side, TOUCH_GRACE, Window } from "@shield/sdk";
 import { Keeper } from "./keeper.js";
 import { env } from "./env.js";
+import { fetchPositions } from "./phoenix.js";
 
 const keeper = new Keeper();
 const TREASURY_DRIP_USDC = 20;
@@ -78,6 +79,23 @@ app.get("/quote", async (c) => {
     return c.json(json(r));
   } catch (e: any) {
     return c.json({ error: e.message }, 400);
+  }
+});
+
+app.get("/positions", async (c) => {
+  let wallet: string;
+  try {
+    wallet = new PublicKey(c.req.query("wallet") ?? "").toBase58();
+  } catch {
+    return c.json({ error: "wallet must be a base58 public key" }, 400);
+  }
+  try {
+    return c.json({ wallet, positions: await fetchPositions(wallet) });
+  } catch (e: any) {
+    const msg = String(e?.message ?? e);
+    // A wallet that never traded on Phoenix has no trader account.
+    if (/404|not found/i.test(msg)) return c.json({ wallet, positions: [] });
+    return c.json({ error: msg.slice(0, 200) }, 502);
   }
 });
 
