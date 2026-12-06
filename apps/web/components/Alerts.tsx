@@ -12,7 +12,7 @@ const POLL_MS = 20_000;
 /**
  * Watches the wallet's shields from any page and says when one is touched, about to expire, or expired.
  * Always shows a card in the app; with alerts turned on it also raises a browser notification, which
- * reaches the user in another tab or window for as long as Shield stays open somewhere.
+ * reaches the user in another tab or window for as long as Stave stays open somewhere.
  */
 export function Alerts() {
   const w = useWallet();
@@ -64,12 +64,12 @@ export function Alerts() {
       setOn(false);
       return;
     }
-    if (typeof Notification === "undefined") return setNote("This browser has no notifications. Alerts still show inside Shield");
+    if (typeof Notification === "undefined") return setNote("This browser has no notifications. Alerts still show inside Stave");
     const p = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
     if (p !== "granted") return setNote("Notifications are blocked for this site. Allow them in the browser's site settings, then turn alerts on again");
     localStorage.setItem(ON_KEY, "on");
     setOn(true);
-    new Notification("Shield alerts are on", { body: "You will hear when a shield is touched, about to expire, or expired, while Shield is open in a tab" });
+    new Notification("Stave alerts are on", { body: "You will hear when a shield is touched, about to expire, or expired, while Stave is open in a tab" });
   }
 
   return (

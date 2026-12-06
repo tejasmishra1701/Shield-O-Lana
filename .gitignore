@@ -16,3 +16,7 @@ next-env.d.ts
 *.tsbuildinfo
 *.sqlite
 coverage/
+# Playwright CLI output (may contain credentials)
+.playwright-cli/
+# Installed agent skills: restore with `npx skills install` from skills-lock.json
+.claude/skills/

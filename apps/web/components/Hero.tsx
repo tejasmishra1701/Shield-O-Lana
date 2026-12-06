@@ -6,6 +6,7 @@ import { estimateLiquidation, selectStrike } from "@shield/sdk";
 import { api } from "@/lib/wallet";
 import { usd, usdc } from "@/lib/format";
 import { Rail } from "@/components/Rail";
+import { SkeletonQuote } from "@/components/Skeleton";
 
 type Week = { summary: { days: number; liquidated: number; wicks: number; premiums: number; payouts: number } };
 
@@ -27,7 +28,7 @@ export function Hero({ spot, onTry }: { spot: number | null; onTry: () => void }
     <section className="hero">
       <div className="hero-copy">
         <p className="eyebrow">Liquidation protection for perp traders</p>
-        <h1>A wick takes your margin. Shield pays it back</h1>
+        <h1>A wick takes your margin. Stave pays it back</h1>
         <p className="lede">
           Buy a shield at your liquidation price. If SOL touches it before expiry you are paid your cover in USDC, even when the price bounces straight back. Each shield is a barrier market on the PREDICT pm-AMM,
           settled by a signed Pyth price that anyone can submit
@@ -38,7 +39,7 @@ export function Hero({ spot, onTry }: { spot: number | null; onTry: () => void }
             <ArrowRight size={16} strokeWidth={1.5} />
           </button>
           <Link className="button" href="/replay">
-            Would Shield have paid?
+            Would Stave have paid?
           </Link>
         </div>
         <p className="caption">Devnet play money. No sign-up: a guest wallet is made in this browser, or connect your own</p>
@@ -66,7 +67,7 @@ export function Hero({ spot, onTry }: { spot: number | null; onTry: () => void }
               <span className={`v big ${s.payouts > 0 ? "good" : ""}`}>{usdc(s.payouts)}</span>
             </div>
           ) : (
-            <p className="loading">Replaying the week…</p>
+            <SkeletonQuote />
           )}
         </div>
       </div>
@@ -74,7 +75,7 @@ export function Hero({ spot, onTry }: { spot: number | null; onTry: () => void }
       <ol className="hero-steps">
         <li>
           <b>Bring a position</b>
-          <span>Type one in, or watch a Phoenix wallet and Shield reads its liquidation price</span>
+          <span>Type one in, or watch a Phoenix wallet and Stave reads its liquidation price</span>
         </li>
         <li>
           <b>Buy cover at that price</b>

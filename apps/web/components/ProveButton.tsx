@@ -42,7 +42,7 @@ export function ProveButton({ market, onResult }: { market: string; onResult: (r
   }
 
   return (
-    <button className="small ghost" onClick={prove} disabled={phase !== "idle"} title="Search Pyth's signed price history for a touch and submit the proof from this wallet">
+    <button className="small ghost" onClick={prove} disabled={phase !== "idle"} aria-busy={phase !== "idle"} title="Search Pyth's signed price history for a touch and submit the proof from this wallet">
       {phase === "searching" ? "Searching Pyth…" : phase === "sending" ? "Submitting proof…" : "Prove a touch"}
     </button>
   );

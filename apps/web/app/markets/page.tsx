@@ -5,7 +5,8 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 import { api, useWallet } from "@/lib/wallet";
 import { ProveButton } from "@/components/ProveButton";
 import { TradeSheet, TradeTarget } from "@/components/TradeSheet";
-import { explorerTx, localTime, pct, usd, usdc } from "@/lib/format";
+import { amount as fmt, explorerTx, localTime, pct, usd, usdc } from "@/lib/format";
+import { SkeletonTable } from "@/components/Skeleton";
 
 type M = {
   address: string;
@@ -79,7 +80,7 @@ export default function Markets() {
   const core = groups.map((e) => live.filter((m) => m.expiryTs === e)).sort((a, b) => b.length - a.length)[0] ?? [];
 
   return (
-    <main>
+    <main id="main" tabIndex={-1}>
       <div className="head">
         <div>
           <h1>Markets</h1>
@@ -88,22 +89,22 @@ export default function Markets() {
         {data && (
           <div className="figure">
             <div className="label">{asset} · Pyth</div>
-            <div className="value">{usd(spot)}</div>
+            <div className="value settle" key={usd(spot)}>{usd(spot)}</div>
             <div className="meta">Volatility {pct(sigma, 0)} a year</div>
           </div>
         )}
       </div>
-      {!data && <p className="muted">{err ?? "Loading…"}</p>}
+      {!data && (err ? <div className="msg banner bad" role="alert">{err}</div> : <section className="card"><SkeletonTable rows={6} /></section>)}
       {msg && (
-        <div className={`msg ${msg.ok ? "good" : "bad"}`} style={{ marginTop: 0, marginBottom: 24 }}>
+        <div className={`msg banner ${msg.ok ? "good" : "bad"}`} role="status">
           {msg.text} {msg.sig && <a href={explorerTx(msg.sig)} target="_blank" rel="noreferrer">View transaction</a>}
         </div>
       )}
 
       {listed.length > 1 && (
-        <div className="seg" style={{ marginBottom: 24, width: "fit-content" }}>
+        <div className="seg picker" role="group" aria-label="Asset">
           {listed.map((a) => (
-            <button key={a} className={asset === a ? "on" : ""} onClick={() => setAsset(a)}>
+            <button key={a} className={asset === a ? "on" : ""} aria-pressed={asset === a} onClick={() => setAsset(a)}>
               {a}
             </button>
           ))}
@@ -162,7 +163,7 @@ export default function Markets() {
                         <div className="caption">Expires {localTime(h.expiryTs)}</div>
                       </td>
                       <td className="num r">
-                        {amount.toFixed(2)} {side.toUpperCase()}
+                        {fmt(amount)} {side.toUpperCase()}
                       </td>
                       <td className="secondary">
                         {live ? (
@@ -182,7 +183,7 @@ export default function Markets() {
                           </button>
                         )}
                         {won && (
-                          <button className="primary small" onClick={() => claim(h)} disabled={busy === h.market}>
+                          <button className="primary small" onClick={() => claim(h)} disabled={busy === h.market} aria-busy={busy === h.market}>
                             {busy === h.market ? "Claiming…" : `Claim ${usdc(amount)}`}
                           </button>
                         )}
@@ -287,8 +288,8 @@ function OddsChart({ spot, markets }: { spot: number; markets: M[] }) {
     <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Touch odds by strike">
       <defs>
         <linearGradient id="fairFill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#ededed" stopOpacity="0.08" />
-          <stop offset="1" stopColor="#ededed" stopOpacity="0" />
+          <stop offset="0" stopOpacity="0.08" />
+          <stop offset="1" stopOpacity="0" />
         </linearGradient>
       </defs>
       <g className="grid">
@@ -302,7 +303,7 @@ function OddsChart({ spot, markets }: { spot: number; markets: M[] }) {
         ))}
       </g>
       <path className="area" d={area} />
-      <path className="fair" d={line} />
+      <path className="fair" d={line} pathLength={1} />
       <g className="spot">
         <line x1={x(spot)} x2={x(spot)} y1={pad.t} y2={y(0)} />
         <text x={x(spot) + 8} y={pad.t + 12}>

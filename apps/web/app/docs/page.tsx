@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-export const metadata = { title: "How Shield works" };
+export const metadata = { title: "How Stave works" };
 
 const PROGRAM = "8dsAqyHQKeVkygeMXTb4FDDgEUWHxM9KdpsJsa8zoTyJ";
 const PM_AMM = "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y";
@@ -40,7 +40,7 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
           <li>Demo: expires in about 10 minutes, on a finer grid, so a touch can be seen quickly. It exists for trying the product.</li>
         </ul>
         <p>For Day and Week the strike must sit at least 1% from the current price. Closer than that, the position is too near liquidation to insure at a sensible price.</p>
-        <p>If the market for your strike does not exist yet, Shield creates it when you ask for a quote.</p>
+        <p>If the market for your strike does not exist yet, Stave creates it when you ask for a quote.</p>
       </>
     ),
   },
@@ -54,7 +54,7 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
           more, and a single shield can take at most 25% of the YES the pool holds.
         </p>
         <p>
-          Shield also computes a fair price: the probability that the price touches the strike before expiry, from the last 7 days of hourly volatility. The sheet shows both numbers. A keeper trades each pool back toward
+          Stave also computes a fair price: the probability that the price touches the strike before expiry, from the last 7 days of hourly volatility. The sheet shows both numbers. A keeper trades each pool back toward
           the fair price every 5 minutes when the gap grows past 2 points or 25% of fair, so the pool price stays close to the odds.
         </p>
         <p>Your transaction carries a minimum number of shares. If the pool moves by more than 1% before it lands, the purchase fails and nothing is spent.</p>
@@ -72,7 +72,7 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
         </p>
         <p>
           The keeper checks prices every second and submits touches. It is not the only one who can: any wallet can submit the proof. If you believe a touch was missed, use Prove a touch on My Shields or on the market.
-          Shield searches the price history for a qualifying price and hands your wallet the transaction to sign. Proofs are accepted until 10 minutes after expiry.
+          Stave searches the price history for a qualifying price and hands your wallet the transaction to sign. Proofs are accepted until 10 minutes after expiry.
         </p>
       </>
     ),
@@ -141,8 +141,8 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
     body: (
       <>
         <p>
-          Shield tells you when one of your shields is touched, when it enters the last part of its window, and when it expires without a touch. The bell in the top bar turns on browser notifications, which reach you in
-          other tabs for as long as Shield is open somewhere in the browser. Nothing is sent when it is closed.
+          Stave tells you when one of your shields is touched, when it enters the last part of its window, and when it expires without a touch. The bell in the top bar turns on browser notifications, which reach you in
+          other tabs for as long as Stave is open somewhere in the browser. Nothing is sent when it is closed.
         </p>
       </>
     ),
@@ -153,11 +153,11 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
     body: (
       <>
         <p>
-          Shield runs on Solana devnet. The USDC is a test token, mUSDC, with no value: the Faucet button gives a wallet 1,000 of it and a little SOL for fees. Positions shown from Phoenix are real mainnet positions, read
-          only. Shield never signs anything on mainnet.
+          Stave runs on Solana devnet. The USDC is a test token, mUSDC, with no value: the Faucet button gives a wallet 1,000 of it and a little SOL for fees. Positions shown from Phoenix are real mainnet positions, read
+          only. Stave never signs anything on mainnet.
         </p>
         <p>
-          You can use the guest wallet that Shield keeps in this browser, or connect your own wallet set to Devnet. The guest wallet&apos;s key stays in the browser&apos;s storage, so clearing site data loses it.
+          You can use the guest wallet that Stave keeps in this browser, or connect your own wallet set to Devnet. The guest wallet&apos;s key stays in the browser&apos;s storage, so clearing site data loses it.
         </p>
         <div className="kv">
           <span className="k">Shield program</span>
@@ -186,10 +186,10 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
 
 export default function Docs() {
   return (
-    <main>
+    <main id="main" tabIndex={-1}>
       <div className="head">
         <div>
-          <h1>How Shield works</h1>
+          <h1>How Stave works</h1>
           <p className="sub">Liquidation protection for perp traders: a payout when the price touches your liquidation price, decided by signed oracle prices and paid on-chain</p>
         </div>
       </div>

@@ -2,9 +2,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Droplet, LogOut, RotateCcw, Shield, Wallet, X } from "lucide-react";
+import { ChevronDown, Download, Droplet, LogOut, RotateCcw, Wallet, X } from "lucide-react";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { useInstall } from "@/lib/pwa";
+import { Logo } from "@/components/Logo";
+import { BRAND } from "@/lib/brand";
 import { useWallet } from "@/lib/wallet";
-import { short } from "@/lib/format";
+import { amount, short } from "@/lib/format";
 import { Alerts } from "@/components/Alerts";
 
 const LINKS = [
@@ -24,6 +28,7 @@ export function TopBar() {
   const [note, setNote] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const install = useInstall();
   useEffect(() => {
     if (!menu) return;
     const close = (e: MouseEvent) => !menuRef.current?.contains(e.target as Node) && setMenu(false);
@@ -37,7 +42,7 @@ export function TopBar() {
     setMenu(false);
     try {
       await w.connect(name);
-      setNote(`${name} connected. Shield runs on devnet: set the wallet's network to Devnet`);
+      setNote(`${name} connected. Stave runs on devnet: set the wallet's network to Devnet`);
     } catch (e: any) {
       setNote(e.message);
     }
@@ -57,15 +62,15 @@ export function TopBar() {
 
   return (
     <>
-      <div className="strip">Devnet play money. Phoenix positions are live mainnet data</div>
+      <div className="strip" role="note">Devnet play money. Phoenix positions are live mainnet data</div>
       <header className="top">
-        <Link href="/" className="brand">
-          <Shield size={18} strokeWidth={1.5} />
-          Shield
+        <Link href="/" className="brand" translate="no">
+          <Logo />
+          {BRAND}
         </Link>
-        <nav className="nav">
+        <nav className="nav" aria-label="Main">
           {LINKS.map(([href, label]) => (
-            <Link key={href} href={href} className={path === href ? "on" : ""}>
+            <Link key={href} href={href} className={path === href ? "on" : ""} aria-current={path === href ? "page" : undefined}>
               {label}
             </Link>
           ))}
@@ -83,6 +88,12 @@ export function TopBar() {
                 </button>
                 {menu && (
                   <div className="wmenu-pop" role="menu">
+                    {install && (
+                      <button className="ghost" role="menuitem" onClick={() => (setMenu(false), void install())}>
+                        <Download size={16} strokeWidth={1.5} />
+                        Install {BRAND} on this device
+                      </button>
+                    )}
                     {w.mode === "connected" ? (
                       <>
                         <div className="wmenu-h">{w.walletName}, on devnet</div>
@@ -113,26 +124,27 @@ export function TopBar() {
               </div>
               <span className="sep" />
               <span className="bal">
-                <b>{w.usdc == null ? "…" : w.usdc.toFixed(2)}</b> mUSDC
+                <b className="settle" key={w.usdc ?? -1}>{w.usdc == null ? "…" : amount(w.usdc)}</b> mUSDC
               </span>
               <span className="bal sol">
-                <b>{w.sol == null ? "…" : w.sol.toFixed(3)}</b> SOL
+                <b>{w.sol == null ? "…" : amount(w.sol, 3)}</b> SOL
               </span>
               <span className="actions">
+                <ThemeToggle />
                 <Alerts />
-                <button className="small" onClick={faucet} disabled={busy}>
+                <button className="small" onClick={faucet} disabled={busy} aria-busy={busy}>
                   <Droplet size={16} strokeWidth={1.5} />
                   {busy ? "Funding…" : "Faucet"}
                 </button>
               </span>
             </>
           ) : (
-            <span>Loading wallet…</span>
+            <span className="skel" role="status" aria-label="Loading wallet…" />
           )}
         </div>
       </header>
       {note && (
-        <div className="toast" role="status">
+        <div className="toast" role="status" aria-live="polite">
           <span>{note}</span>
           <button className="icon ghost" onClick={() => setNote(null)} aria-label="Dismiss">
             <X size={16} strokeWidth={1.5} />

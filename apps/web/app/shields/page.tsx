@@ -6,6 +6,7 @@ import { api, useWallet } from "@/lib/wallet";
 import { countdown, explorerTx, localTime, usd, usdc } from "@/lib/format";
 import { ProveButton } from "@/components/ProveButton";
 import { TradeSheet, TradeTarget } from "@/components/TradeSheet";
+import { SkeletonTable } from "@/components/Skeleton";
 
 type Row = {
   shield: string;
@@ -111,7 +112,7 @@ export default function Shields() {
   const received = rows?.filter((r) => r.claimed).reduce((s, r) => s + r.cover, 0) ?? 0;
 
   return (
-    <main>
+    <main id="main" tabIndex={-1}>
       <div className="head">
         <div>
           <h1>My Shields</h1>
@@ -119,7 +120,7 @@ export default function Shields() {
         </div>
       </div>
       {msg && (
-        <div className={`msg ${msg.ok ? "good" : "bad"}`} style={{ marginTop: 0, marginBottom: 24 }}>
+        <div className={`msg banner ${msg.ok ? "good" : "bad"}`} role="status">
           {msg.text} {msg.sig && <a href={explorerTx(msg.sig)} target="_blank" rel="noreferrer">View transaction</a>}
         </div>
       )}
@@ -148,7 +149,7 @@ export default function Shields() {
         </div>
         <section className="card">
           {rows == null ? (
-            <p className="muted">Loading…</p>
+            <SkeletonTable rows={3} />
           ) : rows.length === 0 ? (
             <div className="empty">
               No shields yet
@@ -209,7 +210,7 @@ export default function Shields() {
                           </button>
                         )}
                         {(s === "Touched" || (s === "Awaiting resolution" && r.status === "Touched")) && (
-                          <button className="primary small" onClick={() => claimNow(r)} disabled={busy === r.shield}>
+                          <button className="primary small" onClick={() => claimNow(r)} disabled={busy === r.shield} aria-busy={busy === r.shield}>
                             {busy === r.shield ? "Claiming…" : `Claim ${usdc(r.yes)} now`}
                           </button>
                         )}
@@ -219,7 +220,7 @@ export default function Shields() {
                           </Link>
                         )}
                         {s === "Claimable" && (
-                          <button className="primary small" onClick={() => claim(r)} disabled={busy === r.shield}>
+                          <button className="primary small" onClick={() => claim(r)} disabled={busy === r.shield} aria-busy={busy === r.shield}>
                             {busy === r.shield ? "Claiming…" : `Claim ${usdc(r.yes)}`}
                           </button>
                         )}

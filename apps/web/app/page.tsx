@@ -60,7 +60,7 @@ export default function Positions() {
   const firstVisit = loaded && positions.length === 0;
 
   return (
-    <main>
+    <main id="main" tabIndex={-1}>
       {firstVisit ? (
         <Hero spot={spot} onTry={tryDemo} />
       ) : (
@@ -166,7 +166,7 @@ function ManualForm({ spots, onAdd }: { spots: Partial<Record<Asset, number>> | 
       <div className="fields">
         <label>
           Asset
-          <select value={asset} onChange={(e) => (setAsset(e.target.value as Asset), setEntry(""), setLiqEdited(false))}>
+          <select name="asset" value={asset} onChange={(e) => (setAsset(e.target.value as Asset), setEntry(""), setLiqEdited(false))}>
             {ASSETS.map((a) => (
               <option key={a}>{a}</option>
             ))}
@@ -174,26 +174,26 @@ function ManualForm({ spots, onAdd }: { spots: Partial<Record<Asset, number>> | 
         </label>
         <label>
           Side
-          <select value={side} onChange={(e) => (setSide(e.target.value as Side), setLiqEdited(false))}>
+          <select name="side" value={side} onChange={(e) => (setSide(e.target.value as Side), setLiqEdited(false))}>
             <option value="long">Long</option>
             <option value="short">Short</option>
           </select>
         </label>
         <label>
           Entry price, USD
-          <input inputMode="decimal" value={entry} onChange={(e) => (setEntry(e.target.value), setLiqEdited(false))} />
+          <input name="entry" autoComplete="off" inputMode="decimal" value={entry} onChange={(e) => (setEntry(e.target.value), setLiqEdited(false))} />
         </label>
         <label>
           Leverage
-          <input inputMode="decimal" value={leverage} onChange={(e) => (setLeverage(e.target.value), setLiqEdited(false))} />
+          <input name="leverage" autoComplete="off" inputMode="decimal" value={leverage} onChange={(e) => (setLeverage(e.target.value), setLiqEdited(false))} />
         </label>
         <label>
           Margin, USDC
-          <input inputMode="decimal" value={margin} onChange={(e) => setMargin(e.target.value)} />
+          <input name="margin" autoComplete="off" inputMode="decimal" value={margin} onChange={(e) => setMargin(e.target.value)} />
         </label>
         <label>
           Liquidation price, USD
-          <input inputMode="decimal" value={liq} onChange={(e) => (setLiq(e.target.value), setLiqEdited(true))} />
+          <input name="liquidation" autoComplete="off" inputMode="decimal" value={liq} onChange={(e) => (setLiq(e.target.value), setLiqEdited(true))} />
         </label>
       </div>
       <div className="form-foot">

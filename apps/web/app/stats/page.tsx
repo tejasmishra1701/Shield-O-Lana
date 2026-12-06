@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/wallet";
-import { explorerTx, short, usdc } from "@/lib/format";
+import { amount, explorerTx, short, usdc } from "@/lib/format";
+import { SkeletonStats } from "@/components/Skeleton";
 
 type Trade = { sig: string; market: string; signer: string; usdc: number; kind: "buy" | "sell"; ts: number };
 type Stats = {
@@ -41,11 +42,11 @@ export default function StatsPage() {
   const indexing = s != null && s.updatedAt === 0;
 
   return (
-    <main>
+    <main id="main" tabIndex={-1}>
       <div className="head">
         <div>
           <h1>Stats</h1>
-          <p className="sub">Counted from devnet transactions on Shield&apos;s pm-AMM markets. The keeper&apos;s own seeding and settlement are left out</p>
+          <p className="sub">Counted from devnet transactions on Stave&apos;s pm-AMM markets. The keeper&apos;s own seeding and settlement are left out</p>
         </div>
         {s && !indexing && (
           <div className="figure">
@@ -55,14 +56,14 @@ export default function StatsPage() {
           </div>
         )}
       </div>
-      {!s && <p className="muted">{err ?? "Loading…"}</p>}
+      {!s && (err ? <div className="msg banner bad" role="alert">{err}</div> : <SkeletonStats count={4} />)}
       {indexing && <p className="muted">The keeper has just restarted and is reading the chain. Figures appear within a minute</p>}
 
       {s && !indexing && (
         <div className="stack">
           <div className="stats four">
             <Stat label="Users" value={String(s.users)} meta="Distinct wallets that traded or hold a shield" />
-            <Stat label="Trades" value={String(s.trades)} meta="Swaps on Shield markets" />
+            <Stat label="Trades" value={String(s.trades)} meta="Swaps on Stave markets" />
             <Stat label="Pool fees" value={usdc(s.feesUsdc)} meta="2% of volume, to the pm-AMM and market creator" />
             <Stat label="Markets" value={String(s.markets)} meta={`${s.marketsTouched} touched their strike`} />
           </div>
@@ -96,7 +97,7 @@ export default function StatsPage() {
                     <tr key={t.sig}>
                       <td className="mono">{short(t.signer)}</td>
                       <td className="secondary">{t.kind === "buy" ? "Bought outcome shares" : "Sold outcome shares"}</td>
-                      <td className="num r">{t.usdc.toFixed(2)}</td>
+                      <td className="num r">{amount(t.usdc)}</td>
                       <td className="r secondary">{ago(t.ts)}</td>
                       <td className="r">
                         <a href={explorerTx(t.sig)} target="_blank" rel="noreferrer">

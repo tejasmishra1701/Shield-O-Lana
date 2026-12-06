@@ -1,6 +1,8 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, X } from "lucide-react";
+import { ArrowDown, ArrowUp } from "lucide-react";
+import { Sheet } from "@/components/Sheet";
+import { SkeletonTable } from "@/components/Skeleton";
 import { api, useWallet } from "@/lib/wallet";
 import { countdown, explorerTx, localTime, pct, usd, usdc } from "@/lib/format";
 
@@ -78,7 +80,7 @@ export default function Earn() {
   const deposited = mine.reduce((s, p) => s + p.position!.deposited, 0);
 
   return (
-    <main>
+    <main id="main" tabIndex={-1}>
       <div className="head">
         <div>
           <h1>Earn</h1>
@@ -87,13 +89,13 @@ export default function Earn() {
         {data && (
           <div className="figure">
             <div className="label">SOL · Pyth</div>
-            <div className="value">{usd(data.spot)}</div>
+            <div className="value settle" key={usd(data.spot)}>{usd(data.spot)}</div>
           </div>
         )}
       </div>
-      {!data && <p className="muted">{err ?? "Loading…"}</p>}
+      {!data && (err ? <div className="msg banner bad" role="alert">{err}</div> : <section className="card"><SkeletonTable rows={6} /></section>)}
       {msg && (
-        <div className={`msg ${msg.ok ? "good" : "bad"}`} style={{ marginTop: 0, marginBottom: 24 }}>
+        <div className={`msg banner ${msg.ok ? "good" : "bad"}`} role="status">
           {msg.text}{" "}
           {msg.sig && (
             <a href={explorerTx(msg.sig)} target="_blank" rel="noreferrer">
@@ -155,7 +157,7 @@ export default function Earn() {
                       <td className="num r secondary">{usdc(p.position!.ifTouch)}</td>
                       <td className="num r secondary">{usdc(p.position!.ifNoTouch)}</td>
                       <td className="r">
-                        <button className="small" onClick={() => withdraw(p)} disabled={busy === p.market}>
+                        <button className="small" onClick={() => withdraw(p)} disabled={busy === p.market} aria-busy={busy === p.market}>
                           {busy === p.market ? "Confirming…" : p.status.startsWith("Resolved") ? "Collect" : "Withdraw"}
                         </button>
                       </td>
@@ -260,23 +262,13 @@ function DepositSheet({ pool, onClose, onDone }: { pool: Pool; onClose: () => vo
   }
 
   return (
-    <div className="overlay" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-h">
-          <span className="meta">Expires {localTime(pool.expiryTs)}</span>
-          <button className="icon ghost" onClick={onClose} aria-label="Close">
-            <X size={16} strokeWidth={1.5} />
-          </button>
-        </div>
-        <div className="promise">
-          Underwrite: {pool.asset ?? "SOL"} {touchWord} {usd(pool.strike)}
-        </div>
+    <Sheet meta={<>Expires {localTime(pool.expiryTs)}</>} title={<>Underwrite: {pool.asset ?? "SOL"} {touchWord} {usd(pool.strike)}</>} onClose={onClose}>
 
-        <div className="row" style={{ justifyContent: "space-between", marginTop: 16 }}>
+        <div className="split">
           <span className="secondary">Deposit, USDC</span>
           <div className="seg">
             {AMOUNTS.map((a) => (
-              <button key={a} className={amount === a ? "on" : ""} onClick={() => (setAmount(a), setPhase({ kind: "idle" }))}>
+              <button key={a} className={amount === a ? "on" : ""} aria-pressed={amount === a} onClick={() => (setAmount(a), setPhase({ kind: "idle" }))}>
                 {a}
               </button>
             ))}
@@ -313,13 +305,12 @@ function DepositSheet({ pool, onClose, onDone }: { pool: Pool; onClose: () => vo
             </button>
           </>
         ) : (
-          <button className="primary wide" onClick={send} disabled={phase.kind === "pending"}>
+          <button className="primary wide" onClick={send} disabled={phase.kind === "pending"} aria-busy={phase.kind === "pending"}>
             {phase.kind === "pending" ? "Confirming…" : `Deposit ${usdc(amount)}`}
           </button>
         )}
         {phase.kind === "error" && <div className="msg bad">{phase.msg}</div>}
         <p className="note">Withdraw at any time before expiry. Liquidity comes back as YES and NO shares; matched pairs convert to USDC at 1 each, and the rest can be sold or held to resolution</p>
-      </div>
-    </div>
+      </Sheet>
   );
 }

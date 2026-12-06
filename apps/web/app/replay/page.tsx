@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/wallet";
-import { usd, usdc } from "@/lib/format";
+import { amount, usd, usdc } from "@/lib/format";
 
 import { ASSETS, type Asset } from "@shield/sdk";
 type Side = "long" | "short";
@@ -36,7 +36,7 @@ type Replay = {
 const LEVERAGES = [5, 10, 20, 25, 40] as const;
 const MARGINS = [50, 100, 500] as const;
 const dayLabel = (ts: number) => new Date(ts * 1000).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
-const signed = (x: number) => (x === 0 ? "0.00 USDC" : `${x > 0 ? "+" : "−"}${Math.abs(x).toFixed(2)} USDC`);
+const signed = (x: number) => (x === 0 ? "0.00 USDC" : `${x > 0 ? "+" : "−"}${amount(Math.abs(x))} USDC`);
 
 export default function ReplayPage() {
   const [asset, setAsset] = useState<Asset>("SOL");
@@ -61,17 +61,17 @@ export default function ReplayPage() {
   const saved = s ? s.withShield - s.without : 0;
 
   return (
-    <main>
+    <main id="main" tabIndex={-1}>
       <div className="head">
         <div>
-          <h1>Would Shield have paid?</h1>
+          <h1>Would Stave have paid?</h1>
           <p className="sub">
             The last 7 days of {asset}, replayed. Each day at 00:00 UTC a fresh position opens at the day&apos;s first price with a Day shield covering its margin
           </p>
         </div>
         {s && (
           <div className="figure">
-            <div className="label">Net effect of Shield over the week</div>
+            <div className="label">Net effect of a shield over the week</div>
             <div className={`value ${saved > 0 ? "good" : ""}`}>{signed(saved)}</div>
             <div className="meta">{saved > 0 ? "better than going unprotected" : saved < 0 ? "the cost of cover in a week it was not needed" : "no difference"}</div>
           </div>
@@ -85,7 +85,7 @@ export default function ReplayPage() {
               <span className="secondary">Asset</span>
               <div className="seg">
                 {ASSETS.map((x) => (
-                  <button key={x} className={asset === x ? "on" : ""} onClick={() => setAsset(x)}>
+                  <button key={x} className={asset === x ? "on" : ""} aria-pressed={asset === x} onClick={() => setAsset(x)}>
                     {x}
                   </button>
                 ))}
@@ -95,7 +95,7 @@ export default function ReplayPage() {
               <span className="secondary">Side</span>
               <div className="seg">
                 {(["long", "short"] as const).map((x) => (
-                  <button key={x} className={side === x ? "on" : ""} onClick={() => setSide(x)}>
+                  <button key={x} className={side === x ? "on" : ""} aria-pressed={side === x} onClick={() => setSide(x)}>
                     {x === "long" ? "Long" : "Short"}
                   </button>
                 ))}
@@ -105,7 +105,7 @@ export default function ReplayPage() {
               <span className="secondary">Leverage</span>
               <div className="seg">
                 {LEVERAGES.map((x) => (
-                  <button key={x} className={leverage === x ? "on" : ""} onClick={() => setLeverage(x)}>
+                  <button key={x} className={leverage === x ? "on" : ""} aria-pressed={leverage === x} onClick={() => setLeverage(x)}>
                     {x}x
                   </button>
                 ))}
@@ -115,7 +115,7 @@ export default function ReplayPage() {
               <span className="secondary">Margin, USDC</span>
               <div className="seg">
                 {MARGINS.map((x) => (
-                  <button key={x} className={margin === x ? "on" : ""} onClick={() => setMargin(x)}>
+                  <button key={x} className={margin === x ? "on" : ""} aria-pressed={margin === x} onClick={() => setMargin(x)}>
                     {x}
                   </button>
                 ))}
@@ -127,7 +127,7 @@ export default function ReplayPage() {
           {r && r.days.length > 0 && (
             <>
               <ReplayChart r={r} />
-              <div className="legend" style={{ marginTop: 12 }}>
+              <div className="legend">
                 <span>
                   <i className="l-fair" />
                   {asset} mark price, hourly range
@@ -158,8 +158,8 @@ export default function ReplayPage() {
               <Stat label="Shields paid" value={usdc(s.payouts)} meta={`${s.touched} touched their strike`} tone={s.payouts > 0 ? "good" : ""} />
             </div>
             <div className="stats two">
-              <Stat label="Week without Shield" value={signed(s.without)} meta="Margin lost to liquidations" />
-              <Stat label="Week with Shield" value={signed(s.withShield)} meta="Margin lost, less premiums, plus payouts" tone={saved > 0 ? "good" : ""} />
+              <Stat label="Week without a shield" value={signed(s.without)} meta="Margin lost to liquidations" />
+              <Stat label="Week with a shield" value={signed(s.withShield)} meta="Margin lost, less premiums, plus payouts" tone={saved > 0 ? "good" : ""} />
             </div>
 
             <section className="card">
@@ -186,16 +186,16 @@ export default function ReplayPage() {
                       <td className="num r">{usd(d.liq)}</td>
                       <td className="num r">{d.skipped ? "—" : usd(d.strike)}</td>
                       <td className="num r">{usd(side === "long" ? d.low : d.high)}</td>
-                      <td className="num r">{d.skipped ? "—" : d.premium.toFixed(2)}</td>
+                      <td className="num r">{d.skipped ? "—" : amount(d.premium)}</td>
                       <td>
                         {d.skipped ? (
                           <span className="state">Liquidation within 1% of the open, no shield</span>
                         ) : d.wick ? (
-                          <span className="state good">Wicked out, shield paid {d.payout.toFixed(0)}</span>
+                          <span className="state good">Wicked out, shield paid {amount(d.payout, 0)}</span>
                         ) : d.liquidated ? (
-                          <span className="state good">Liquidated, shield paid {d.payout.toFixed(0)}</span>
+                          <span className="state good">Liquidated, shield paid {amount(d.payout, 0)}</span>
                         ) : d.touched ? (
-                          <span className="state good">Strike touched, shield paid {d.payout.toFixed(0)}</span>
+                          <span className="state good">Strike touched, shield paid {amount(d.payout, 0)}</span>
                         ) : (
                           <span className="state">Safe, shield expired</span>
                         )}
@@ -206,7 +206,7 @@ export default function ReplayPage() {
               </table>
             </section>
             <p className="note">
-              A model, not a record of trades. Prices are {r.source} (mainnet, read-only). Each shield is priced at Shield&apos;s fair touch probability from the 7 days before it, plus the 2% pool fee; a live pool
+              A model, not a record of trades. Prices are {r.source} (mainnet, read-only). Each shield is priced at Stave&apos;s fair touch probability from the 7 days before it, plus the 2% pool fee; a live pool
               price also moves with the size of the order. The liquidation price assumes a 1% maintenance margin, and the cover equals the margin.
             </p>
           </>

@@ -102,26 +102,28 @@ export function PhoenixPanel({ spots, onShield }: { spots: Partial<Record<Asset,
         <div className="watch">
           <input
             aria-label="Wallet address"
-            placeholder="Wallet address with a Phoenix account"
+            name="phoenix-wallet"
+            autoComplete="off"
+            placeholder="Wallet address with a Phoenix account…"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && void watch()}
             spellCheck={false}
           />
-          <button onClick={watch} disabled={busy || !input.trim()}>
+          <button onClick={watch} disabled={busy || !input.trim()} aria-busy={busy}>
             <Eye size={16} strokeWidth={1.5} />
             {busy ? "Reading…" : "Watch address"}
           </button>
         </div>
       )}
-      {!wallet && !err && <p className="caption" style={{ margin: "12px 0 0" }}>Shield reads the position and its liquidation price from Phoenix. Nothing is signed on mainnet</p>}
+      {!wallet && !err && <p className="caption">Stave reads the position and its liquidation price from Phoenix. Nothing is signed on mainnet</p>}
       {err && <div className="msg bad">{err}</div>}
 
       {target && rows == null && !err && <p className="muted">Reading positions from Phoenix…</p>}
       {target && rows != null && rows.length === 0 && (
         <div className="empty">
           No open SOL, BTC or ETH position on Phoenix
-          <div className="caption">Shield covers SOL, BTC and ETH perps</div>
+          <div className="caption">Stave covers SOL, BTC and ETH perps</div>
         </div>
       )}
       {target && rows != null && rows.length > 0 && (
