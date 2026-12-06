@@ -9,7 +9,6 @@ const PTS: [number, number][] = [
   [300, 196], [306, 236], [311, 262], [318, 240], [326, 190], [338, 150], [352, 132], [372, 118], [396, 126], [420, 108], [444, 116], [468, 100], [492, 106], [516, 92], [540, 98], [560, 90],
 ];
 const LINE = "M" + PTS.map(([x, y]) => `${x} ${y}`).join(" L");
-const AREA = `${LINE} L560 320 L0 320 Z`;
 const STRIKE_Y = 215;
 const LIQ_Y = 232;
 const TOUCH_X = 303;
@@ -26,23 +25,12 @@ export function WickScene({ spot, liq, strike, cover }: { spot: number | null; l
         <span className="scene-spot mono">{spot ? usd(spot) : "…"}</span>
       </div>
       <svg key={run} viewBox="0 0 560 320" role="presentation" aria-hidden>
-        <defs>
-          <linearGradient id="scene-fill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" className="scene-stop-a" />
-            <stop offset="1" className="scene-stop-b" />
-          </linearGradient>
-          <linearGradient id="scene-line" x1="0" y1="0" x2="560" y2="0" gradientUnits="userSpaceOnUse">
-            <stop offset="0" className="scene-line-a" />
-            <stop offset="1" className="scene-line-b" />
-          </linearGradient>
-        </defs>
         {[60, 120, 180, 240, 300].map((y) => (
           <line key={y} className="scene-grid" x1="0" x2="560" y1={y} y2={y} />
         ))}
         <rect className="scene-danger" x="0" y={LIQ_Y} width="560" height={320 - LIQ_Y} />
         <line className="scene-liq" x1="0" x2="560" y1={LIQ_Y} y2={LIQ_Y} />
         <line className="scene-strike" x1="0" x2="560" y1={STRIKE_Y} y2={STRIKE_Y} />
-        <path className="scene-area" d={AREA} />
         <path className="scene-price" d={LINE} pathLength={1} />
         <g className="scene-touch" transform={`translate(${TOUCH_X} ${STRIKE_Y})`}>
           <circle className="scene-ping" r="14" />

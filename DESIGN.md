@@ -4,22 +4,22 @@ Source of truth for the web app in `apps/web`. Tokens live in `apps/web/app/glob
 Plain CSS and class names, no Tailwind.
 
 **Name.** The product is Stave (`apps/web/lib/brand.ts`); the thing a trader buys is still a shield.
-**Mark.** A shield outline crossed by the dashed barrier line (`components/Logo.tsx`, `app/icon.svg`). The outline takes the text colour, the barrier runs `--accent` to `--accent-2`. Minimum size 16px; never recolour, tilt or fill it.
+**Mark.** A shield outline crossed by the dashed barrier line (`components/Logo.tsx`, `app/icon.svg`). The outline takes the text colour, the barrier is always `--accent`. Minimum size 16px; never recolour, tilt or fill it.
 
 ## 1. Visual Theme & Atmosphere
 
-A night trading desk, lit in blue. Ink-blue surfaces, hairline borders, numbers in mono. The
-dashed **barrier line** marks a shield's strike wherever it appears (rail, chart, inline glyph,
-selected state) and carries the accent.
+A black terminal. Pure black page, near-black surfaces, hairline rules, off-white ink, numbers in
+mono. One accent, gold, on the dashed **barrier line** and on money paid back. Nothing else has a hue
+except status.
 
-- Mood: calm, exact, instrument-like inside the app; confident and a little cinematic on the
-  landing page.
-- Density: medium. Cards hold one idea; tables carry the detail.
-- Colour is information: blue = the barrier and the action, gold = money paid back, green = done
-  or safe, amber = close or expiring, red = liquidation.
-- The landing page (`/`) may use the accent gradient, soft glows, a faint grid and one animated
-  scene. App pages (`/positions` onward) stay flat: no gradients, glows or decoration; the price
-  rail and the odds chart are the visuals.
+- Direction: exact, unflinching, dry. The world is an exchange screen at night.
+- The chrome is monochrome. Navigation, buttons, borders, selection and focus are black, grey and
+  off-white. The primary button is off-white with black text.
+- Richness goes into two moments only: the hero chart (a wick crossing the gold strike) and the
+  week's figures beside it. Elsewhere the price rail and the odds chart are the visuals.
+- No gradients, gradient text, glows, coloured shadows, glass panels, pill badges, decorative icons
+  or hover lifts, on the landing page or in the app. Sections are separated by hairlines and space,
+  not by boxes.
 - Dark by default, with a light theme. The header button steps through System, Light and Dark; the
   choice is kept in the browser and applied before first paint (`data-theme` on `<html>`).
 - The app starts with no wallet. "Connect wallet" opens one dialog that lists the browser's
@@ -29,53 +29,44 @@ selected state) and carries the accent.
 
 How the palette was chosen:
 
-- **One hue family for the neutrals.** Every surface, border and text colour is tinted toward the
-  brand blue (hue about 225), so greys never fight the accent. Lightness steps carry the depth.
-- **60 / 30 / 10.** Ink-blue backgrounds take about 60% of a screen, raised surfaces and text 30%,
-  the accent 10%.
-- **Analogous accent.** Blue `#7da2ff` to cyan `#4fd8ff` sit next to each other on the wheel, so
-  the gradient reads as one colour moving, not two colours competing. Blue is also the colour
-  least loaded with meaning on a trading screen, where green and red already mean profit and loss.
-- **Complement for the payoff.** Gold `#f6c453` is opposite blue on the wheel, so it is the
-  loudest thing on a blue page. It is spent only on money paid back to the trader.
-- **Status colours from the split.** Green, amber and red keep their trading meaning, with
-  lightness and saturation matched to the accent so none of them shouts louder than the others.
+- **Neutral ramp, no tint.** Black to off-white with nothing in between but greys, so the page
+  never reads as a colour and the one accent has nothing to compete with.
+- **One accent, used for one idea.** Gold marks the barrier and the payout: the line where the
+  trader gets paid. On black it has the highest contrast of any warm hue without reading as an
+  alarm, and it stays clear of the green and red that already mean profit and loss.
+- **Status colours are separate from the accent.** Green, orange and red appear only with a word
+  or a dot beside them. Warning is orange so it is never mistaken for the gold accent.
 
 | Token | Value | Role |
 |---|---|---|
-| `--bg-deep` | `#06080d` | Devnet strip, segmented-control well |
-| `--bg` | `#0a0d14` | Page |
-| `--card` | `#10141e` | Cards, stat tiles, sheets |
-| `--raised` | `#181d2a` | Buttons, inputs, menus, toasts, active nav |
-| `--raised-hover` | `#20273a` | Hover on raised surfaces |
-| `--line` | `rgba(180,196,255,.09)` | Default border, dividers |
-| `--line-strong` | `rgba(180,196,255,.17)` | Hover border, floating surfaces |
-| `--hover` | `rgba(180,196,255,.06)` | Ghost and nav hover wash |
-| `--text` | `#eef1f8` | Primary text |
-| `--text-2` | `#a6afc4` | Secondary text, labels |
-| `--muted` | `#7f89a1` | Captions, table headers, meta (never smaller than 12px) |
-| `--accent` | `#7da2ff` | Barrier line, selected, links, kickers |
-| `--accent-2` | `#4fd8ff` | Far end of the accent gradient (landing headline, logo barrier) |
-| `--accent-soft` / `--accent-line` | accent at 13% / 50% | Payout panel; selected border, focus ring |
-| `--primary` / `--primary-hover` | `#3f66f5` / `#3458e6` | Primary button fill, with `--on-primary` `#ffffff` text |
-| `--gold` | `#f6c453` | Money paid back: payout chip, "paid back" figure, Earn card |
-| `--good` | `#3ddc97` | Done, protected, live dot (`--good-soft`, `--good-line` for messages) |
-| `--warn` | `#f6c453` | Near the strike, expiring |
-| `--bad` | `#ff6b6b` | Liquidation price, errors (`--bad-soft`, `--bad-line`) |
-| `--scrim` | `rgba(3,5,10,.72)` | Sheet overlay |
-| `--glass` | `rgba(10,13,20,.78)` | Sticky header, landing proof strip |
-| `--glow-a` / `--glow-b` / `--glow-c` | blue 28%, cyan 14%, gold 10% | Landing page background light only |
-| `--trace` / `--trace-soft` / `--grid` | text at 50% / 24%, line at 7% | Chart line, rail cushion, chart grid |
+| `--bg` / `--bg-deep` | `#000000` | Page, devnet strip, segmented-control well |
+| `--card` | `#0a0a0a` | Cards, stat tiles, sheets, hero chart |
+| `--raised` | `#141414` | Secondary buttons, inputs, menus, toasts, active nav |
+| `--raised-hover` | `#1c1c1c` | Hover on raised surfaces |
+| `--line` / `--line-strong` | white at 8% / 14% | Default border and rules; hover border, floating surfaces |
+| `--hover` | white at 5% | Ghost and nav hover wash |
+| `--text` | `#ededed` | Primary text |
+| `--text-2` | `#a1a1a1` | Secondary text, labels |
+| `--muted` | `#8a8a8a` | Captions, table headers, meta (never smaller than 12px) |
+| `--primary` / `--primary-hover` | `#ededed` / `#ffffff` | Primary button fill, with `--on-primary` `#0a0a0a` text |
+| `--accent` (= `--gold`) | `#e8b84a` | Barrier line, strike, pool dots, payout figures |
+| `--accent-soft` | gold at 10% | Payout panel |
+| `--accent-line` | text at 40% | Selected border, focus ring, input focus (neutral on purpose) |
+| `--good` | `#4cc38a` | Done, protected (`--good-soft`, `--good-line` for messages) |
+| `--warn` | `#f0883e` | Near the strike, expiring |
+| `--bad` | `#e5484d` | Liquidation price, errors (`--bad-soft`, `--bad-line`) |
+| `--scrim` | black at 72% | Sheet overlay |
+| `--glass` | black at 86% | Sticky header only |
+| `--trace` / `--trace-soft` / `--grid` | text at 50% / 24%, white at 6% | Chart line, rail cushion, chart grid |
 
 **Light theme** (`:root[data-theme="light"]`) redefines the same tokens, so no component knows which
-theme it is in: page `#f4f6fb`, cards `#ffffff`, raised `#edf0f7`, text `#0d1220` / `#47506a` /
-`#63708a`, accent `#2f55e6` to `#0a8fc0`, primary `#3157ea`, gold `#a87400`, good `#08804f`,
-warn `#8f5d00`, bad `#cf3438`. Accents are darkened, not just reused, so text keeps its contrast
-on white.
+theme it is in: page `#fafafa`, cards `#ffffff`, raised `#f4f4f5`, text `#171717` / `#525252` /
+`#6b6b6b`, primary `#171717` with white text, accent and gold `#8a6100`, good `#16803c`, warn
+`#b4540a`, bad `#c62f35`, borders black at 8% and 14%.
 
 Rules: no hex or rgba literals outside the two token blocks. Status colour never appears without a word or a
 dot beside it. Red text is for the liquidation price and errors only, never for a button. Gold is
-never used for a button, a link or a warning that is not money.
+never used for a button, a link, a selection or a warning.
 
 ## 3. Typography Rules
 
@@ -137,7 +128,7 @@ notes, `.alerts` bottom left for shield alerts; both `aria-live="polite"`.
 **State dot** (`.state`). 6px dot plus a word: live, good, warn, bad.
 
 **Price rail** (`.rail`). The signature component: spot dot, entry tick, red liquidation tick,
-blue dashed strike. Any view that names a strike shows either the rail or the inline `.barrier`
+gold dashed strike. Any view that names a strike shows either the rail or the inline `.barrier`
 glyph.
 
 **Empty and loading.** Empty states say what will appear and offer the next action. Loading uses
@@ -172,7 +163,7 @@ things that float.
 | 3 | `--shadow-sheet` | `0 24px 64px rgba(0,0,0,.5)` | Sheets |
 
 Z-order: sticky header 5, sheet 10 (a sheet opened over another sits one above it), menus 10,
-toasts and alerts 20. Primary buttons carry `--shadow-primary`, a soft blue lift.
+toasts and alerts 20.
 
 ### Motion
 
@@ -200,13 +191,13 @@ Entrances play once, on mount, never on scroll. No loop runs unless something is
 Do
 - Put the money sentence first: what the user pays, and what is paid to them and when.
 - Use mono for anything a trader would compare.
-- Keep the blue accent for the barrier and the primary action, and gold for money paid back.
+- Keep gold for the barrier and money paid back, and everything else monochrome.
 - Give every async action three visible states: pending, done with an explorer link, failed with
   the next step.
 - Label the devnet context once, in the strip.
 
 Don't
-- Add a gradient, a glow or a decorative icon to an app page; those belong to the landing page only.
+- Add a gradient, a glow, a glass panel, a pill badge or a decorative icon anywhere.
 - Use red or amber for emphasis that is not risk.
 - Nest cards, stack shadows, or round anything past 20px.
 - Hide information behind hover only; touch has no hover.
@@ -237,7 +228,8 @@ and icons; pages, prices and API calls always come from the network, and a faile
 
 - Start from an existing class before writing CSS; if a rule is new, add it to `globals.css`
   under the matching comment block and use tokens only.
-- Landing page sections use the `.lp-*` classes (`.lp-wrap`, `.lp-section`, `.lp-head`, `.lp-card`);
+- Landing page sections use the `.lp-*` classes (`.lp-wrap`, `.lp-section`, `.lp-head`, ruled lists
+  `.lp-steps`, `.lp-rows`, `.lp-assets`); no cards there;
   the hero scene is `components/landing/WickScene.tsx`.
 - Anything that signs: when `useWallet().address` is null, show "Connect a wallet to continue"
   wired to `openConnect`, never a disabled button.

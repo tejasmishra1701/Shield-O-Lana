@@ -5,7 +5,7 @@ import { Monitor, Moon, Sun } from "lucide-react";
 type Mode = "system" | "light" | "dark";
 const NEXT: Record<Mode, Mode> = { system: "light", light: "dark", dark: "system" };
 const LABEL: Record<Mode, string> = { system: "System", light: "Light", dark: "Dark" };
-const BG = { light: "#f4f6fb", dark: "#0a0d14" };
+const BG = { light: "#fafafa", dark: "#000000" };
 
 const systemTheme = () => (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
 
