@@ -22,6 +22,7 @@ when a fact is confirmed or a fallback is applied.
 - First deploy: slot 530115548, tx `5VkjbgTKwsA2sJ2xKjDtfSZGy5BEQANLxXihBpKyifREzHgL8vvJpLwWSKupsuuddvyggb49dKQYqHxuwATKYa9X`; 122 KB, 0.315 SOL rent.
 - platform-tools downloads hit GitHub API rate limits; download the release tarball directly into `~/.cache/solana/vX.YY/platform-tools/`.
 - Mainnet still runs older Agave; this recipe is for devnet only.
+- The 4.5.0-rc.1 release ships no `cargo-build-sbf`; `~/.cargo/bin/cargo-build-sbf` is a symlink to the 4.4.2 release's binary (default platform-tools v1.57).
 
 ## pm-AMM source of truth — 2026-12-06
 
@@ -41,9 +42,22 @@ when a fact is confirmed or a fallback is applied.
 - First build downloads platform-tools v1.52 (~1.6 GB). If it times out, run `cargo-build-sbf --install-only` first. Clean build ≈ 7 min.
 - After each build, copy `target/idl/shield.json` to `packages/sdk/src/idl/shield.json` (Windows cannot follow the `target` symlink).
 
-## S2 — pm-AMM lifecycle with a PDA authority; CPI compute cost
+## S2 — pm-AMM lifecycle with a PDA authority; CPI compute cost — PASS — 2026-12-06
 
-- PENDING: blocked on devnet SOL.
+Script `scripts/spike-s2-lifecycle.ts`, market `FXeyooJBzzdWWse5rLmZqtaXuSjv8cbaDRVZvkgUFUxk`, Authority PDA `3dQjWbqEmhpDueBrbd4Mh6mNFq76171yYgiPiT4WB1Tk` (seeds `["authority"]`).
+
+| Step | Result | CU |
+|---|---|---|
+| `shield.create_market` CPI → pm-AMM `initialize_market` + treasury `deposit_liquidity` 20 mUSDC, **one tx** | ok, `market.authority == PDA` | 884,489 total (create alone ≈ 132–139k, deposit ≈ 720k) |
+| Second wallet `swap` UsdcToYes 0.2 mUSDC (SDK `send.swap`) | 3.011309 YES | 678,903 |
+| `shield.resolve` CPI → `resolve_market(Yes)` after `end_ts` | ok | 19,439 |
+| `claim_winnings` | +3.011309 mUSDC for 3.011309 YES (1 per share) | 19,964 |
+
+- The PDA pays pm-AMM rent: **0.02709 SOL per market**. Fund the Authority PDA with SOL; it is system-owned and can pay via `invoke_signed`.
+- Creator half of the 2% fee lands in the PDA-owned mUSDC ATA (0.002 on a 0.2 buy); the SDK creates that ATA (`allowOwnerOffCurve`). `sweep_fees` moves it.
+- **Gotcha: create and first deposit must be in the same transaction.** When `deposit_liquidity` comes in a later transaction, every buy fails with `InsufficientVault` (6015, `swap.rs:227`) — reproduced with both a keeper authority and the PDA authority (`scripts/spike-s2-swapprobe2.ts`); the SDK's own `send.createMarket` bundles them and works. Root cause in the pm-AMM unknown (deployed program is newer than the public source).
+- Compute: create+deposit 884k fits under 1.4M; keeper must request 1.4M CU.
+- Spike debris: 4 markets from the failed attempts hold 20 mUSDC each (unswappable); recover with resolve + `claim_lp_residuals` if needed.
 
 ## S3 — Pyth posts on devnet
 
@@ -57,9 +71,10 @@ when a fact is confirmed or a fallback is applied.
 - Posting takes 2 transactions per update (VAA + update/consumer); `closeUpdateAccounts: true` recovers rent.
 - JS gotcha: the Pyth receiver pulls `@coral-xyz/anchor@0.29` → old `@solana/web3.js`; root `package.json` pins `pnpm.overrides["@solana/web3.js"] = "^1.98.4"`. Scripts must `process.exit()` at the end (open websockets keep Node alive).
 
-## S4 — swap + record_shield in one transaction?
+## S4 — swap + record_shield in one transaction? — DECIDED: one transaction — 2026-12-06
 
-- PENDING: blocked on devnet SOL. SDK `CU.HEAVY` = 1,400,000 (what `send.swap` requests).
+- Measured swap UsdcToYes: 491k–679k CU (higher at low prices; 679k at 5%). Plus ATA creation ≈ 30k for first-time buyers.
+- `record_shield` is a small Anchor init (est. < 30k CU). Total < 800k, well inside the 1.4M per-tx limit. Decision: **one transaction** (compute-budget 1.4M, ATA creates, swap, record_shield). Re-measure once record_shield exists (M1).
 
 ## S5 — Phoenix reads — PASS — 2026-12-06
 
@@ -74,9 +89,11 @@ when a fact is confirmed or a fallback is applied.
 - Finding wallets: no leaderboard endpoint; resolve signers of `/v1/trades/SOL/fills` transactions. Script: `scripts/spike-s5-phoenix.ts <wallet> [SYMBOL]`.
 - Note: SOL trades near $62 today, not the $150 in SPEC's worked example; test vectors stay as written.
 
-## S6 — LP holdings after a 5% first deposit
+## S6 — LP holdings after a 5% first deposit — 2026-12-06
 
-- PENDING: blocked on devnet SOL.
+- First deposit of 20 mUSDC at `initial_price_bps = 500`: LpPosition shares 5.63e21 (Q64.64 = 20e6), `collateral_deposited` 20e6; reserves YES ≈ 20, NO ≈ 0.25 (Q64.64 → /2^48 for raw 6-dp units). Wallet receives no tokens at deposit; the market records `unclaimed_excess_no` ≈ 19.75.
+- `claim_lp_residuals` works **before expiry**: paid 19.756 NO (+0.44 YES after one small trade). After resolve it paid the LP's YES share (wallet YES 17.18 total, NO 20.20).
+- So the treasury holds ≈ (seed − pool NO) NO tokens per low-price market immediately. **Instant claim (M6) is fundable:** after a touch, NO is worthless; the treasury can give the trader 1 NO per YES and the trader calls `redeem_pair`. Capacity ≈ the treasury's NO from residuals. M6 stays in.
 
 ## S7 — Helius webhook on devnet
 
@@ -86,4 +103,6 @@ when a fact is confirmed or a fallback is applied.
 ## S8 — treasury mUSDC
 
 - No paid outreach (zero budget; Telegram messaging costs money). Fallback applied: `SEED_USDC = 50`; claim the pm-AMM faucet (1,000 mUSDC per wallet per hour).
-- Keeper holds 1,000 mUSDC (faucet claim 2026-12-06). Criterion (≥ 2,000) needs one more hourly claim.
+- Faucet now returns `{"error":"The faucet hit its daily cap — try again in 5 h"}` (global daily cap, 2026-12-06 13:3x UTC). Keeper holds **800 mUSDC** after spikes (1,000 claimed; ~200 spent/locked in spike markets) and 9.03 SOL.
+- Criterion (≥ 2,000 mUSDC) **NOT MET**. Enough for the core ladder at SEED_USDC 50 (10 markets = 500). Claim again when the cap resets; the web app's burner wallets claim their own mUSDC.
+- **Design risk found with S2:** a market seeded with S mUSDC at a low price holds a YES reserve of only ≈ S, so cover per market is ≈ MAX_COVER_SHARE × S (12.5 at S = 50). Default cover = margin (e.g. 100) will not fit. Options for M2/M3: smaller default cover in the demo, larger seed for markets the demo uses, or lower MAX_COVER_SHARE checks with a clear "max cover" in the sheet.

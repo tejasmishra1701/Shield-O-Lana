@@ -70,6 +70,11 @@ async function main() {
   const yesMint: PublicKey = pm.yesMint(market);
   const noMint: PublicKey = pm.noMint(market);
   const before = await conn.getBalance(authority);
+  const usdcBefore = await tokenBal(payer.publicKey, collateralMint());
+  // Create (CPI) and the treasury's first deposit MUST share one transaction:
+  // a deposit in a later transaction leaves the market rejecting buys with
+  // InsufficientVault (probe spike-s2-swapprobe2.ts, both PDA and keeper authority).
+  const depositIx = await pm.ix.depositLiquidity({ signer: payer.publicKey, market, amount: 20_000_000 });
   const createSig = await shield.methods
     .spikeCreateMarket(new BN(marketId.toString()), new BN(endTs), "Shield S2 spike", 500)
     .accounts({
@@ -86,16 +91,12 @@ async function main() {
       rent: SYSVAR_RENT_PUBKEY,
     } as any)
     .preInstructions([ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 })])
+    .postInstructions([depositIx])
     .rpc();
   const rentPaid = (before - (await conn.getBalance(authority))) / LAMPORTS_PER_SOL;
-  console.log(`[S2] create_market CPI ok  CU=${await cu(createSig)}  authority paid ${rentPaid} SOL  ${createSig}`);
+  console.log(`[S2] create_market CPI + deposit 20 mUSDC in one tx  CU=${await cu(createSig)}  authority paid ${rentPaid} SOL  ${createSig}`);
   const m = await pm.fetchMarket(market);
   console.log(`[S2] market.authority == PDA: ${m.authority.equals(authority)}  endTs=${m.endTs.toString()}  initialPriceBps=${m.initialPriceBps}`);
-
-  // --- treasury deposit (S6: first deposit at a 5% price) ---
-  const usdcBefore = await tokenBal(payer.publicKey, collateralMint());
-  const depSig = await pm.send.depositLiquidity(market, 20);
-  console.log(`[S2] treasury deposit 20 mUSDC  CU=${await cu(depSig)}  ${depSig}`);
   const lp = await pm.fetchLpPosition(market, payer.publicKey);
   console.log(`[S6] LpPosition shares=${lp?.shares?.toString()} collateralDeposited=${lp?.collateralDeposited?.toString()}`);
   console.log(
