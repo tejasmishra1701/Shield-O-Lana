@@ -1,5 +1,6 @@
 // Phoenix positions for a wallet (mainnet, read-only: views and simulations, never a transaction).
 import { env, require } from "./env.js";
+import { ASSETS } from "@shield/sdk";
 
 const QUOTE_LOTS_PER_USD = 1_000_000;
 
@@ -63,7 +64,7 @@ async function marketParams(symbol: string): Promise<MarketParams | undefined> {
 }
 
 /** Assets Shield has barrier markets for. */
-const SUPPORTED = new Set(["SOL"]);
+const SUPPORTED = new Set<string>(ASSETS);
 
 /** Open positions of `wallet` in supported assets, across the cross account and every isolated subaccount. Cached 15 s. */
 export async function fetchPositions(wallet: string): Promise<PhoenixPosition[]> {

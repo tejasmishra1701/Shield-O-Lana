@@ -1,4 +1,5 @@
-export const usd = (x: number | null | undefined) => (x == null || !Number.isFinite(x) ? "—" : `$${x.toFixed(2)}`);
+const USD = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const usd = (x: number | null | undefined) => (x == null || !Number.isFinite(x) ? "—" : "$" + USD.format(x));
 export const usdc = (x: number | null | undefined) => (x == null || !Number.isFinite(x) ? "—" : `${x.toFixed(2)} USDC`);
 export const pct = (x: number | null | undefined, dp = 1) => (x == null || !Number.isFinite(x) ? "—" : `${(x * 100).toFixed(dp)}%`);
 export const localTime = (ts: number) =>

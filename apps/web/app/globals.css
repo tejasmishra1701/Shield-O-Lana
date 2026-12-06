@@ -290,3 +290,5 @@ a.button:hover { border-color: rgba(237, 237, 237, 0.24); }
 .wmenu-pop button { justify-content: flex-start; width: 100%; font-weight: 400; }
 .wmenu-h { font-size: 12px; color: var(--muted); padding: 6px 12px 8px; }
 .wmenu-empty { font-size: 13px; color: var(--text-2); padding: 4px 12px 10px; max-width: 280px; white-space: normal; }
+
+a.button.small { height: 32px; padding: 0 12px; font-size: 13px; }

@@ -33,7 +33,9 @@ export function PositionRow({ p, spot, size, onShield, onRemove }: { p: ManualPo
           {size != null && (
             <>
               <span>Size</span>
-              <span>{size} SOL</span>
+              <span>
+                {size} {p.asset}
+              </span>
             </>
           )}
           <span>{size != null ? "Collateral" : "Margin"}</span>

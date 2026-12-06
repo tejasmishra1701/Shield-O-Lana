@@ -79,7 +79,7 @@ export default function Positions() {
       )}
 
       <div className="stack">
-        <PhoenixPanel spot={spot} onShield={setOpen} />
+        <PhoenixPanel spots={spots} onShield={setOpen} />
         <ManualForm spots={spots} onAdd={(p) => update([p, ...positions])} />
 
         <section className="card">

@@ -1,5 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { BASIS_BUFFER } from "@shield/sdk";
 import { api, useWallet } from "@/lib/wallet";
 import { countdown, explorerTx, localTime, usd, usdc } from "@/lib/format";
 import { ProveButton } from "@/components/ProveButton";
@@ -33,6 +35,15 @@ function stateOf(r: Row, now: number): State {
   if (r.status === "ResolvedNo") return "Expired";
   if (r.status === "Touched") return now > r.expiryTs ? "Awaiting resolution" : "Touched";
   return now > r.expiryTs ? "Awaiting resolution" : "Active";
+}
+
+/** Opens the shield sheet for the same protection again: the liquidation price that maps back to this strike. */
+function renewHref(r: Row): string {
+  const long = r.direction === "below";
+  const liq = long ? r.strike / (1 + BASIS_BUFFER) : r.strike / (1 - BASIS_BUFFER);
+  const q = new URLSearchParams({ side: long ? "long" : "short", liq: liq.toFixed(6), margin: String(Math.max(1, Math.round(r.cover))) });
+  if (r.asset && r.asset !== "SOL") q.set("asset", r.asset);
+  return `/?${q}`;
 }
 
 const TONE: Record<State, string> = { Active: "live", Touched: "good", Claimable: "good", Claimed: "", Expired: "bad", "Awaiting resolution": "warn", Sold: "" };
@@ -97,6 +108,7 @@ export default function Shields() {
   const held = active.reduce((s, r) => s + (r.yes > 0 ? r.yes : r.cover), 0);
   const claimable = rows?.filter((r) => ["Claimable", "Touched"].includes(stateOf(r, now))).reduce((s, r) => s + r.yes, 0) ?? 0;
   const paid = rows?.reduce((s, r) => s + r.premium, 0) ?? 0;
+  const received = rows?.filter((r) => r.claimed).reduce((s, r) => s + r.cover, 0) ?? 0;
 
   return (
     <main>
@@ -112,7 +124,7 @@ export default function Shields() {
         </div>
       )}
       <div className="stack">
-        <div className="stats">
+        <div className="stats four">
           <div className="stat">
             <div className="label">Cover in force</div>
             <div className="value">{usdc(held)}</div>
@@ -127,6 +139,11 @@ export default function Shields() {
             <div className="label">Premiums paid</div>
             <div className="value">{usdc(paid)}</div>
             <div className="meta">Across {rows?.length ?? 0} {rows?.length === 1 ? "shield" : "shields"}</div>
+          </div>
+          <div className="stat">
+            <div className="label">Paid to you</div>
+            <div className={`value ${received > 0 ? "good" : ""}`}>{usdc(received)}</div>
+            <div className="meta">From shields that were touched</div>
           </div>
         </div>
         <section className="card">
@@ -195,6 +212,11 @@ export default function Shields() {
                           <button className="primary small" onClick={() => claimNow(r)} disabled={busy === r.shield}>
                             {busy === r.shield ? "Claiming…" : `Claim ${usdc(r.yes)} now`}
                           </button>
+                        )}
+                        {(s === "Expired" || s === "Claimed") && (
+                          <Link className="button small" href={renewHref(r)}>
+                            Renew
+                          </Link>
                         )}
                         {s === "Claimable" && (
                           <button className="primary small" onClick={() => claim(r)} disabled={busy === r.shield}>

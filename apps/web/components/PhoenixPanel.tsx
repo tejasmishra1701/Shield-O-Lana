@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { Eye, X } from "lucide-react";
+import type { Asset } from "@shield/sdk";
 import { ManualPosition } from "@/lib/positions";
 import { api, useWallet } from "@/lib/wallet";
 import { short, usd } from "@/lib/format";
@@ -21,7 +22,7 @@ type PhoenixPosition = {
 const KEY = "shield.watch.v1";
 
 /** Live Phoenix positions, read-only from mainnet: the connected wallet's own, or any watched address. Signing stays on devnet. */
-export function PhoenixPanel({ spot, onShield }: { spot: number | null; onShield: (p: ManualPosition) => void }) {
+export function PhoenixPanel({ spots, onShield }: { spots: Partial<Record<Asset, number>> | null; onShield: (p: ManualPosition) => void }) {
   const [input, setInput] = useState("");
   const [wallet, setWallet] = useState<string | null>(null);
   const [rows, setRows] = useState<PhoenixPosition[] | null>(null);
@@ -119,29 +120,33 @@ export function PhoenixPanel({ spot, onShield }: { spot: number | null; onShield
       {target && rows == null && !err && <p className="muted">Reading positions from Phoenix…</p>}
       {target && rows != null && rows.length === 0 && (
         <div className="empty">
-          No open SOL position on Phoenix
-          <div className="caption">Shield covers SOL perps for now</div>
+          No open SOL, BTC or ETH position on Phoenix
+          <div className="caption">Shield covers SOL, BTC and ETH perps</div>
         </div>
       )}
       {target && rows != null && rows.length > 0 && (
         <div className="positions">
           {rows.map((r) => {
+            const asset = r.symbol as Asset;
+            const spot = spots?.[asset] ?? null;
             const mark = r.markPrice ?? spot ?? r.entryPrice;
             if (r.liqPrice == null) {
               return (
-                <div className="pos" key={r.subaccount}>
+                <div className="pos" key={`${r.subaccount}-${r.symbol}`}>
                   <div className="who">
-                    <div className="title">SOL {r.side}</div>
+                    <div className="title">
+                      {r.symbol} {r.side}
+                    </div>
                   </div>
                   <span className="secondary">
-                    {r.sizeBase} SOL at {usd(r.entryPrice)}. Phoenix reports no liquidation price for this position
+                    {r.sizeBase} {r.symbol} at {usd(r.entryPrice)}. Phoenix reports no liquidation price for this position
                   </span>
                 </div>
               );
             }
             const p: ManualPosition = {
-              id: `phoenix-${wallet}-${r.subaccount}`,
-              asset: "SOL",
+              id: `phoenix-${wallet}-${r.subaccount}-${r.symbol}`,
+              asset,
               side: r.side,
               entry: r.entryPrice,
               leverage: r.collateralUsd > 0 ? (r.sizeBase * mark) / r.collateralUsd : 1,
@@ -149,7 +154,7 @@ export function PhoenixPanel({ spot, onShield }: { spot: number | null; onShield
               liq: r.liqPrice,
               createdAt: 0,
             };
-            return <PositionRow key={r.subaccount} p={p} spot={spot} size={r.sizeBase} onShield={() => onShield(p)} />;
+            return <PositionRow key={`${r.subaccount}-${r.symbol}`} p={p} spot={spot} size={r.sizeBase} onShield={() => onShield(p)} />;
           })}
         </div>
       )}
