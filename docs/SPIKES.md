@@ -106,3 +106,7 @@ Script `scripts/spike-s2-lifecycle.ts`, market `FXeyooJBzzdWWse5rLmZqtaXuSjv8cba
 - Faucet now returns `{"error":"The faucet hit its daily cap — try again in 5 h"}` (global daily cap, 2026-12-06 13:3x UTC). Keeper holds **800 mUSDC** after spikes (1,000 claimed; ~200 spent/locked in spike markets) and 9.03 SOL.
 - Criterion (≥ 2,000 mUSDC) **NOT MET**. Enough for the core ladder at SEED_USDC 50 (10 markets = 500). Claim again when the cap resets; the web app's burner wallets claim their own mUSDC.
 - **Design risk found with S2:** a market seeded with S mUSDC at a low price holds a YES reserve of only ≈ S, so cover per market is ≈ MAX_COVER_SHARE × S (12.5 at S = 50). Default cover = margin (e.g. 100) will not fit. Options for M2/M3: smaller default cover in the demo, larger seed for markets the demo uses, or lower MAX_COVER_SHARE checks with a clear "max cover" in the sheet.
+
+## Decisions
+
+- 2026-12-06 — **Small demo covers.** Keep SEED_USDC = 50. Cover per market is capped near MAX_COVER_SHARE × the pool's YES reserve (≈ 12 mUSDC at a 50 mUSDC seed and a low price). The Shield sheet shows "Max cover" and clamps the cover selector to it; demo positions use small margins (≈ 10 mUSDC). Revisit if the treasury grows.
