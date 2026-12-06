@@ -1,6 +1,6 @@
 // Stave service worker. It never serves a stale page or a stale price: pages and API calls always go to the network.
 // It caches only build assets (hashed, so safe forever) and icons, and shows an offline page when a navigation fails.
-const CACHE = "stave-v3";
+const CACHE = "stave-v4";
 const SHELL = ["/offline.html", "/icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {

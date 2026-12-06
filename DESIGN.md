@@ -60,9 +60,11 @@ How the palette was chosen:
 | `--trace` / `--trace-soft` / `--grid` | text at 50% / 24%, white at 6% | Chart line, rail cushion, chart grid |
 
 **Light theme** (`:root[data-theme="light"]`) redefines the same tokens, so no component knows which
-theme it is in: page `#fafafa`, cards `#ffffff`, raised `#f4f4f5`, text `#171717` / `#525252` /
-`#6b6b6b`, primary `#171717` with white text, accent and gold `#8a6100`, good `#16803c`, warn
-`#b4540a`, bad `#c62f35`, borders black at 8% and 14%.
+theme it is in. It is warm paper, not grey: page `#f5f2ea`, cards `#fffdf8`, raised `#efeadf`, text
+`#1c1915` / `#554d43` / `#6e6559`, primary `#1c1915` with paper text, accent and gold `#9c6500`,
+good `#1a7a43`, warn `#b4500a`, bad `#c2312f`, borders ink at 10% and 18%. Two things stay black
+in light mode, because they are the live screen: the devnet strip and the hero chart. They redefine
+the tokens on themselves, so their contents draw exactly as in the dark theme.
 
 Rules: no hex or rgba literals outside the two token blocks. Status colour never appears without a word or a
 dot beside it. Red text is for the liquidation price and errors only, never for a button. Gold is
@@ -180,7 +182,7 @@ border), `--d-enter: 300ms` (sheets, toasts, menus, messages).
 | Sheets | Rise in over 300ms, sink out over 160ms; dock from the bottom on a phone |
 | Buttons | Primary lifts 1px on hover, everything presses to 98%; an arrow icon nudges 2px |
 | Brand | The barrier draws across the mark on load and marches once on hover |
-| Intro | Once per session (`Splash`): a dot appears on an empty screen and traces the shield, an accent dot runs the barrier across it, the name rises, the screen lifts. 2.7s, CSS only, skipped under reduced motion |
+| Intro | Once per session (`Splash`): a dot appears on an empty screen and traces the shield, an accent dot runs the barrier across it, the name rises, the screen lifts. about 3.9s, CSS only, skipped under reduced motion |
 
 Rules: animate `transform`, `opacity`, `clip-path` and stroke offsets only; never `transition: all`.
 Entrances play once, on mount, never on scroll. No loop runs unless something is loading. Under
@@ -218,6 +220,10 @@ Checked at 1440, 1024, 768 and 390. No sideways scroll on the page at 320. Fixed
 `env(safe-area-inset-*)`.
 
 ### Installed app
+
+Install lives in the header (download icon, beside the theme button) and in the landing footer
+(`components/InstallButton.tsx`). Chrome and Edge get the one-click prompt; Safari and Firefox get a
+sheet with the steps for that device. The button hides once the app runs installed.
 
 The site is a progressive web app (`app/manifest.ts`, `public/sw.js`): standalone display, maskable
 icons, shortcuts to My Shields, Markets and Earn. The service worker caches only hashed build assets

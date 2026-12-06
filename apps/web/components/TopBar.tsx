@@ -2,10 +2,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Download, Droplet, LogOut, RotateCcw, Wallet, X } from "lucide-react";
+import { ChevronDown, Droplet, LogOut, RotateCcw, Wallet, X } from "lucide-react";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { ConnectSheet } from "@/components/ConnectSheet";
-import { useInstall } from "@/lib/pwa";
+import { InstallButton } from "@/components/InstallButton";
 import { Logo } from "@/components/Logo";
 import { BRAND } from "@/lib/brand";
 import { useWallet } from "@/lib/wallet";
@@ -29,7 +29,6 @@ export function TopBar() {
   const [note, setNote] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const install = useInstall();
   useEffect(() => {
     if (!menu) return;
     const close = (e: MouseEvent) => !menuRef.current?.contains(e.target as Node) && setMenu(false);
@@ -91,12 +90,6 @@ export function TopBar() {
                 </button>
                 {menu && (
                   <div className="wmenu-pop" role="menu">
-                    {install && (
-                      <button className="ghost" role="menuitem" onClick={() => (setMenu(false), void install())}>
-                        <Download size={16} strokeWidth={1.5} />
-                        Install {BRAND} on this device
-                      </button>
-                    )}
                     {w.mode === "connected" ? (
                       <>
                         <div className="wmenu-h">{w.walletName}, on devnet</div>
@@ -136,6 +129,7 @@ export function TopBar() {
                 <b>{w.sol == null ? "…" : amount(w.sol, 3)}</b> SOL
               </span>
               <span className="actions">
+                <InstallButton />
                 <ThemeToggle />
                 <Alerts />
                 <button className="small" onClick={faucet} disabled={busy} aria-busy={busy}>
@@ -146,6 +140,7 @@ export function TopBar() {
             </>
           ) : (
             <span className="actions">
+              <InstallButton />
               <ThemeToggle />
               <button className="small primary" onClick={w.openConnect}>
                 <Wallet size={16} strokeWidth={1.5} />

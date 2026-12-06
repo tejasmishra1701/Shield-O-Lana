@@ -8,6 +8,7 @@ import { amount, pct, usd, usdc } from "@/lib/format";
 import { BRAND, TAGLINE } from "@/lib/brand";
 import { Logo } from "@/components/Logo";
 import { WickScene } from "@/components/landing/WickScene";
+import { InstallButton } from "@/components/InstallButton";
 
 type Markets = { spot: number; spots?: Partial<Record<Asset, number>>; sigmas?: Partial<Record<Asset, number>>; sigma?: number };
 type Week = { summary: { days: number; liquidated: number; wicks: number; premiums: number; payouts: number } };
@@ -206,6 +207,7 @@ export default function Landing() {
           <Link href="/replay">Replay</Link>
           <Link href="/docs">Docs</Link>
         </nav>
+        <InstallButton label />
         <span className="lp-foot-note">Devnet play money. Not financial advice</span>
       </footer>
     </main>
