@@ -5,6 +5,8 @@ import {
   CORE_LADDER_WEEK,
   DEMO_STRIKE_STEP,
   Direction,
+  REBALANCE_BUDGET,
+  clipPays,
   SEED_USDC,
   STRIKE_STEP,
   Side,
@@ -16,6 +18,7 @@ import {
   ladderStrikes,
   quoteBuy,
   quoteSell,
+  rebalanceClip,
   replay,
   type Candle,
   swapFee,
@@ -29,6 +32,7 @@ import {
 } from "@shield/sdk";
 import { PublicKey } from "@solana/web3.js";
 import { BarrierView, Chain, LatestPrice } from "./chain.js";
+import { HourlyBudget } from "./budget.js";
 import { missingLadderPoints } from "./ladder.js";
 import { Bar, candidateBars, crosses, probeTimes } from "./proof.js";
 import { env, require } from "./env.js";
@@ -44,6 +48,12 @@ const PROOF_TOLERANCE = 0.0015;
 const PROOF_MAX_PROBES = 20;
 /** While a user holds a proof to sign, the watcher leaves that market alone rather than pay for a duplicate. */
 const PROOF_HOLD_SECS = 25;
+/** The rebalancer leaves markets this close to expiry alone: the fair price moves too fast to chase. */
+const REBALANCE_MIN_LEFT_SECS = 3600;
+/** Across all markets, per hour (USDC). */
+const REBALANCE_TOTAL_BUDGET = 30;
+/** The rebalancer never takes the treasury below what the next ladder needs. */
+const REBALANCE_TREASURY_FLOOR = 2 * SEED_USDC + 20;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class Keeper {
@@ -58,6 +68,7 @@ export class Keeper {
   private creating: Promise<unknown> = Promise.resolve();
   private proofHold = new Map<string, number>();
   private backfilled = new Set<string>();
+  private rebalanceBudget = new HourlyBudget(REBALANCE_BUDGET, REBALANCE_TOTAL_BUDGET);
 
   beat(job: string, ok: boolean, note?: string) {
     this.heartbeats[job] = { at: now(), ok, note };
@@ -349,6 +360,46 @@ export class Keeper {
     }
     if (n) this.marketsAt = 0;
     this.beat("resolver", true, `resolved ${n}`);
+  }
+
+  // ---------- rebalancer ----------
+
+  /**
+   * Every 5 minutes: where a pool's price has left the band around fair, buy the cheap side to bring it back.
+   * The treasury is the pool's liquidity provider, so the fee comes back to it and the tokens pay out at resolution.
+   */
+  async rebalancerJob() {
+    const t = now();
+    const [markets, spot, sigma, bal] = await Promise.all([this.listMarkets(), this.latest(), this.sigmaAnnual(), this.chain.balances()]);
+    let room = bal.musdc - REBALANCE_TREASURY_FLOOR;
+    let trades = 0;
+    let spent = 0;
+    for (const m of markets) {
+      if (m.status !== "Open" || m.expiryTs - t < REBALANCE_MIN_LEFT_SECS) continue;
+      const budget = Math.min(this.rebalanceBudget.left(m.address, t), room);
+      if (budget <= 0) continue;
+      const pool = await this.chain.pool(m.pmMarket, t + QUOTE_LEAD_SECS);
+      if (!pool || !(pool.lEff > 0)) continue;
+      const fair = this.fairPrice(spot.price, m.strike, sigma, m.expiryTs);
+      const clip = rebalanceClip({ pool, poolPrice: pool.price, fair, budget: Math.floor(budget * 1e6) });
+      if (!clip) continue;
+      const out = Math.floor(this.chain.buyOutput(pool, clip.usdc - swapFee(clip.usdc), clip.side));
+      const minOutput = Math.floor(out * (1 - SLIPPAGE));
+      // At the extremes the 2% fee is larger than the gap: leave those pools alone.
+      if (!(minOutput > 0) || !clipPays({ side: clip.side, usdc: clip.usdc, out: minOutput, fair })) continue;
+      try {
+        const sig = await this.chain.swap(m.pmMarket, clip.side === "yes" ? "usdcToYes" : "usdcToNo", clip.usdc, minOutput);
+        const usdc = clip.usdc / 1e6;
+        this.rebalanceBudget.spend(m.address, usdc, t);
+        room -= usdc;
+        spent += usdc;
+        trades++;
+        log("rebalancer", `${m.direction} ${m.strike}: pool ${(pool.price * 100).toFixed(1)}% fair ${(fair * 100).toFixed(1)}%, bought ${clip.side.toUpperCase()} for ${usdc.toFixed(2)} tx=${sig}`);
+      } catch (e: any) {
+        log("rebalancer", `swap failed ${m.direction} ${m.strike}: ${String(e.message ?? e).slice(0, 200)}`);
+      }
+    }
+    this.beat("rebalancer", true, `trades ${trades}, spent ${spent.toFixed(2)}`);
   }
 
   // ---------- quote ----------

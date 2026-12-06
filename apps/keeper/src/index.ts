@@ -61,6 +61,7 @@ app.get("/markets", async (c) => {
         fairPrice: m.status === "Open" ? keeper.fairPrice(spot.price, m.strike, sigma, m.expiryTs) : m.status === "Touched" ? 1 : null,
         reserveYes: pool ? pool.reserveYes / 1e6 : null,
         reserveNo: pool ? pool.reserveNo / 1e6 : null,
+        tradable: live && pool != null && pool.lEff > 0 && m.expiryTs > Date.now() / 1000 + 20,
       };
     }),
   );
@@ -235,6 +236,7 @@ async function main() {
   every("watcher", 1_000, () => keeper.watchTick());
   every("resolver", 60_000, () => keeper.resolverJob());
   every("ladder", 15 * 60_000, () => keeper.ladderJob());
+  every("rebalancer", 5 * 60_000, () => keeper.rebalancerJob());
   every("indexer", 90_000, async () => keeper.beat("indexer", true, await indexer.run(await keeper.listMarkets())));
 }
 

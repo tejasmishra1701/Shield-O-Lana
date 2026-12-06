@@ -203,6 +203,14 @@ export class Chain {
     return this.provider.sendAndConfirm(tx, signers);
   }
 
+  /** A keeper-signed swap on one of Shield's pools (the rebalancer). Amounts are raw units. */
+  async swap(pmMarket: string, direction: "usdcToYes" | "usdcToNo", amountIn: number, minOutput: number): Promise<string> {
+    const market = new PublicKey(pmMarket);
+    const p = this.keeper.publicKey;
+    const atas = [this.pm.yesMint(market) as PublicKey, this.pm.noMint(market) as PublicKey].map((m) => createAssociatedTokenAccountIdempotentInstruction(p, getAssociatedTokenAddressSync(m, p), p, m));
+    return this.send([...atas, await this.pm.ix.swap({ signer: p, market, direction, amountIn, minOutput, creatorAuthority: this.authority })], 1_400_000);
+  }
+
   /** Posts fully verified Pyth updates (non-atomic) and runs consumer ixs, then closes the update accounts. */
   async withPostedPrice(updateData: string[], consumer: (priceUpdate: PublicKey) => Promise<TransactionInstruction[]>, units: number): Promise<string[]> {
     const builder = this.receiver.newTransactionBuilder({ closeUpdateAccounts: true });

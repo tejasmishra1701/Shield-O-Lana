@@ -17,6 +17,8 @@ type M = {
   touchPrice: number | null;
   totalCover: number;
   shieldCount: number;
+  /** False when the pool holds no liquidity (older keepers omit the field). */
+  tradable?: boolean;
 };
 
 export default function Markets() {
@@ -211,10 +213,10 @@ export default function Markets() {
                         <Odds pool={m.poolPrice} fair={m.fairPrice} />
                       </td>
                       <td className="num r secondary">{m.shieldCount > 0 ? `${m.shieldCount} · ${usdc(m.totalCover)}` : "—"}</td>
-                      <td>{m.status === "Touched" ? <span className="state good">Touched at {usd(m.touchPrice)}</span> : <span className="state live">Open</span>}</td>
+                      <td>{m.status === "Touched" ? <span className="state good">Touched at {usd(m.touchPrice)}</span> : m.tradable === false && Date.now() / 1000 <= m.expiryTs ? <span className="state">No liquidity</span> : <span className="state live">Open</span>}</td>
                       <td className="r">
                         {m.status === "Open" && Date.now() / 1000 > m.expiryTs && <ProveButton market={m.address} onResult={setMsg} />}
-                        {m.status === "Open" && Date.now() / 1000 <= m.expiryTs && (
+                        {m.status === "Open" && m.tradable !== false && Date.now() / 1000 <= m.expiryTs && (
                           <button className="small" onClick={() => setTrade({ market: m.address, direction: m.direction, strike: m.strike, expiryTs: m.expiryTs })}>
                             Trade
                           </button>
