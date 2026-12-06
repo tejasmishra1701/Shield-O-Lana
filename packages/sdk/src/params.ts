@@ -58,3 +58,8 @@ export const COLLATERAL_MINT_DEVNET = "3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUM
 export const USDC_DECIMALS = 6;
 /** pm-AMM swap fee on the USDC leg. */
 export const PM_AMM_FEE = 0.02;
+
+/** Demo windows only (not in SPEC Section 3; logged in docs/SPIKES.md Decisions):
+ *  a 10-minute market needs a strike a few bps from spot to be touched on camera. */
+export const DEMO_STRIKE_STEP: Record<Asset, number> = { SOL: 0.01, ETH: 0.5, BTC: 10 };
+export const DEMO_MIN_DISTANCE = 0.0005;

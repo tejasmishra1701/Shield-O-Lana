@@ -1,0 +1,280 @@
+// Devnet client for the keeper: Shield program, pm-AMM, Pyth posting, Hermes.
+import * as fs from "fs";
+import * as path from "path";
+import { createHash } from "crypto";
+import type { AnchorProvider as AnchorProviderT } from "@anchor-lang/core";
+import {
+  ComputeBudgetProgram,
+  Connection,
+  Keypair,
+  LAMPORTS_PER_SOL,
+  PublicKey,
+  SYSVAR_RENT_PUBKEY,
+  SystemProgram,
+  Transaction,
+  TransactionInstruction,
+} from "@solana/web3.js";
+import { TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { Direction, DIRECTION_CODE, PYTH_FEED_ID, STATUS, Status, authorityPda, barrierPda, configPda, fromE8 } from "@shield/sdk";
+import { devnet, env, repoRoot, require } from "./env.js";
+import { PoolView, poolFromMarket } from "./pool.js";
+export type { PoolView };
+
+// Anchor and the pm-AMM SDK only load cleanly as CommonJS (SPEC Section 6, packaging).
+const { AnchorProvider, BN, Program, Wallet } = require("@anchor-lang/core");
+const { PmAmmClient, METAPLEX_PROGRAM_ID } = require("@pm-amm/sdk");
+const pmMath = require("@pm-amm/sdk/math");
+const { HermesClient } = require("@pythnetwork/hermes-client");
+const { PythSolanaReceiver } = require("@pythnetwork/pyth-solana-receiver");
+
+export const SOL_FEED_HEX = PYTH_FEED_ID.SOL;
+const SOL_FEED = "0x" + SOL_FEED_HEX;
+const PROTOCOL_DAO = new PublicKey("4qXyczAr5DuBVaHUwmZT5Xt6hgQ6RwqBYcFGtrv8QEph");
+
+export type BarrierView = {
+  address: string;
+  direction: Direction;
+  strikeE8: bigint;
+  strike: number;
+  openTs: number;
+  expiryTs: number;
+  pmMarket: string;
+  status: Status;
+  touchPrice: number | null;
+  touchPublishTime: number | null;
+  totalCover: number;
+  shieldCount: number;
+};
+
+
+export type LatestPrice = { priceE8: bigint; price: number; publishTime: number; data: string[] };
+
+export class Chain {
+  readonly conn: Connection;
+  readonly keeper: Keypair;
+  readonly provider: AnchorProviderT;
+  readonly program: any;
+  readonly pm: any;
+  readonly programId: PublicKey;
+  readonly mint: PublicKey;
+  readonly authority: PublicKey;
+  private hermes: any;
+  private receiver: any;
+
+  constructor() {
+    this.conn = devnet();
+    this.keeper = env.keeper();
+    this.provider = new AnchorProvider(this.conn, new Wallet(this.keeper), { commitment: "confirmed" });
+    const idl = JSON.parse(fs.readFileSync(path.join(repoRoot, "packages/sdk/src/idl/shield.json"), "utf8"));
+    this.program = new Program(idl, this.provider) as any;
+    this.programId = env.shieldProgramId();
+    this.mint = env.collateralMint();
+    this.pm = PmAmmClient.fromProvider(this.provider, env.pmAmmProgramId(), this.mint);
+    this.authority = authorityPda(this.programId);
+    const key = env.pythApiKey();
+    this.hermes = new HermesClient(env.hermesUrl(), key ? { headers: { Authorization: `Bearer ${key}` } } : {});
+    this.receiver = new PythSolanaReceiver({ connection: this.conn, wallet: new Wallet(this.keeper) as any });
+  }
+
+  // ---------- reads ----------
+
+  async latestPrice(): Promise<LatestPrice> {
+    const r = await this.hermes.getLatestPriceUpdates([SOL_FEED], { encoding: "base64", parsed: true });
+    const p = r.parsed[0].price;
+    if (p.expo !== -8) throw new Error(`unexpected Pyth exponent ${p.expo}`);
+    const priceE8 = BigInt(p.price);
+    return { priceE8, price: fromE8(priceE8), publishTime: p.publish_time, data: r.binary.data };
+  }
+
+  async barrierMarkets(): Promise<BarrierView[]> {
+    const all = await this.program.account.barrierMarket.all();
+    return all.map(({ publicKey, account: a }: any) => {
+      const status = STATUS[a.status as number];
+      const touched = status === "Touched" || (status === "ResolvedYes" && Number(a.touchPublishTime) > 0);
+      return {
+        address: publicKey.toBase58(),
+        direction: a.direction === DIRECTION_CODE.below ? "below" : "above",
+        strikeE8: BigInt(a.strikeE8.toString()),
+        strike: fromE8(BigInt(a.strikeE8.toString())),
+        openTs: Number(a.openTs),
+        expiryTs: Number(a.expiryTs),
+        pmMarket: a.pmMarket.toBase58(),
+        status,
+        touchPrice: touched ? fromE8(BigInt(a.touchPriceE8.toString())) : null,
+        touchPublishTime: touched ? Number(a.touchPublishTime) : null,
+        totalCover: Number(a.totalCover) / 1e6,
+        shieldCount: a.shieldCount,
+      } satisfies BarrierView;
+    });
+  }
+
+  async pool(pmMarket: string, now = Math.floor(Date.now() / 1000)): Promise<PoolView | null> {
+    const mk = await this.pm.fetchMarket(new PublicKey(pmMarket));
+    return mk ? poolFromMarket(mk, now) : null;
+  }
+
+  /** Fee-unaware YES out (raw) for a net USDC in (raw). */
+  estimator(pool: PoolView) {
+    return (netIn: number) => pmMath.estimateSwapOutput(pool.reserveYes, pool.reserveNo, pool.lEff, netIn, "yes").output as number;
+  }
+
+  async balances() {
+    const ata = getAssociatedTokenAddressSync(this.mint, this.keeper.publicKey);
+    const [sol, usdc, authSol] = await Promise.all([
+      this.conn.getBalance(this.keeper.publicKey),
+      this.conn.getTokenAccountBalance(ata).then((b) => Number(b.value.amount) / 1e6).catch(() => 0),
+      this.conn.getBalance(this.authority),
+    ]);
+    return { treasury: this.keeper.publicKey.toBase58(), sol: sol / LAMPORTS_PER_SOL, musdc: usdc, authoritySol: authSol / LAMPORTS_PER_SOL };
+  }
+
+  pmMarketFor(barrier: PublicKey): PublicKey {
+    const h = createHash("sha256").update(Buffer.from("shield")).update(barrier.toBuffer()).digest();
+    return this.pm.marketPda(h.readBigUInt64LE(0));
+  }
+
+  barrierFor(direction: Direction, strikeE8: bigint, expiryTs: number): PublicKey {
+    return barrierPda(this.programId, SOL_FEED_HEX, direction, strikeE8, expiryTs);
+  }
+
+  // ---------- writes ----------
+
+  /** Helius priority-fee estimate (micro-lamports per CU), with a fallback. */
+  async priorityFee(): Promise<number> {
+    try {
+      const r = await fetch(env.devnetRpc(), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "getPriorityFeeEstimate",
+          params: [{ accountKeys: [env.pmAmmProgramId().toBase58()], options: { priorityLevel: "Medium" } }],
+        }),
+      }).then((x) => x.json() as any);
+      const fee = Math.ceil(Number(r?.result?.priorityFeeEstimate));
+      return Number.isFinite(fee) && fee > 0 ? Math.min(fee, 1_000_000) : 10_000;
+    } catch {
+      return 10_000;
+    }
+  }
+
+  async send(ixs: TransactionInstruction[], units = 400_000, signers: Keypair[] = []): Promise<string> {
+    const tx = new Transaction().add(
+      ComputeBudgetProgram.setComputeUnitLimit({ units }),
+      ComputeBudgetProgram.setComputeUnitPrice({ microLamports: await this.priorityFee() }),
+      ...ixs,
+    );
+    return this.provider.sendAndConfirm(tx, signers);
+  }
+
+  /** Posts fully verified Pyth updates (non-atomic) and runs consumer ixs, then closes the update accounts. */
+  async withPostedPrice(updateData: string[], consumer: (priceUpdate: PublicKey) => Promise<TransactionInstruction[]>, units: number): Promise<string[]> {
+    const builder = this.receiver.newTransactionBuilder({ closeUpdateAccounts: true });
+    await builder.addPostPriceUpdates(updateData);
+    await builder.addPriceConsumerInstructions(async (getAccount: (id: string) => PublicKey) => {
+      const ixs = await consumer(getAccount(SOL_FEED));
+      return ixs.map((instruction, i) => ({ instruction, signers: [], computeUnits: i === 0 ? units : 0 }));
+    });
+    const txs = await builder.buildVersionedTransactions({ computeUnitPriceMicroLamports: await this.priorityFee(), tightComputeBudget: false });
+    return this.receiver.provider.sendAll(txs, { skipPreflight: false, commitment: "confirmed" });
+  }
+
+  /** One-time setup the jobs rely on: config exists, the Authority PDA can pay market rent, fee ATAs exist. */
+  async ensureSetup(touchGraceSecs: number) {
+    if (!(await this.conn.getAccountInfo(configPda(this.programId)))) {
+      await this.program.methods
+        .initialize(this.keeper.publicKey, new BN(touchGraceSecs))
+        .accounts({ admin: this.keeper.publicKey, collateralMint: this.mint, pmAmmProgram: env.pmAmmProgramId() })
+        .rpc();
+    }
+    if ((await this.conn.getBalance(this.authority)) < 0.1 * LAMPORTS_PER_SOL) {
+      await this.send([SystemProgram.transfer({ fromPubkey: this.keeper.publicKey, toPubkey: this.authority, lamports: 0.3 * LAMPORTS_PER_SOL })], 50_000);
+    }
+    const p = this.keeper.publicKey;
+    await this.send(
+      [this.authority, PROTOCOL_DAO].map((owner) =>
+        createAssociatedTokenAccountIdempotentInstruction(p, getAssociatedTokenAddressSync(this.mint, owner, true), owner, this.mint),
+      ),
+      100_000,
+    );
+  }
+
+  /** create_market + treasury deposit in ONE transaction (SPIKES S2 gotcha). */
+  async createAndSeed(a: { direction: Direction; strikeE8: bigint; expiryTs: number; initialPriceBps: number; name: string; seedUsdc: number }) {
+    const barrier = this.barrierFor(a.direction, a.strikeE8, a.expiryTs);
+    const pmMarket = this.pmMarketFor(barrier);
+    const yesMint: PublicKey = this.pm.yesMint(pmMarket);
+    const noMint: PublicKey = this.pm.noMint(pmMarket);
+    const latest = await this.latestPrice();
+    const sigs = await this.withPostedPrice(
+      latest.data,
+      async (priceUpdate) => {
+        const create = await this.program.methods
+          .createMarket(Array.from(Buffer.from(SOL_FEED_HEX, "hex")), DIRECTION_CODE[a.direction], new BN(a.strikeE8.toString()), new BN(a.expiryTs), a.initialPriceBps, a.name)
+          .accounts({
+            keeper: this.keeper.publicKey,
+            authority: this.authority,
+            barrierMarket: barrier,
+            priceUpdate,
+            pmMarket,
+            collateralMint: this.mint,
+            yesMint,
+            noMint,
+            vault: this.pm.marketVault(pmMarket),
+            yesMetadata: this.pm.metadataPda(yesMint),
+            noMetadata: this.pm.metadataPda(noMint),
+            tokenMetadataProgram: new PublicKey(METAPLEX_PROGRAM_ID),
+            tokenProgram: TOKEN_PROGRAM_ID,
+            rent: SYSVAR_RENT_PUBKEY,
+            pmAmmProgram: env.pmAmmProgramId(),
+          })
+          .instruction();
+        const deposit = await this.pm.ix.depositLiquidity({ signer: this.keeper.publicKey, market: pmMarket, amount: Math.round(a.seedUsdc * 1e6) });
+        return [create, deposit];
+      },
+      1_300_000,
+    );
+    return { barrier, pmMarket, sig: sigs[sigs.length - 1] };
+  }
+
+  async touch(barrier: string, updateData: string[]): Promise<string> {
+    const sigs = await this.withPostedPrice(
+      updateData,
+      async (priceUpdate) => [
+        await this.program.methods.touch().accounts({ submitter: this.keeper.publicKey, barrierMarket: new PublicKey(barrier), priceUpdate }).instruction(),
+      ],
+      100_000,
+    );
+    return sigs[sigs.length - 1];
+  }
+
+  async resolve(barrier: string, pmMarket: string): Promise<string> {
+    const ix = await this.program.methods
+      .resolve()
+      .accounts({ submitter: this.keeper.publicKey, authority: this.authority, barrierMarket: new PublicKey(barrier), pmMarket: new PublicKey(pmMarket), pmAmmProgram: env.pmAmmProgramId() })
+      .instruction();
+    return this.send([ix], 200_000);
+  }
+
+  /** After resolution: pull the treasury's LP residuals and redeem winning tokens back to mUSDC. */
+  async recycle(pmMarket: string): Promise<string | null> {
+    const market = new PublicKey(pmMarket);
+    const lp = await this.pm.fetchLpPosition(market, this.keeper.publicKey);
+    if (!lp) return null;
+    const p = this.keeper.publicKey;
+    const yesMint: PublicKey = this.pm.yesMint(market);
+    const noMint: PublicKey = this.pm.noMint(market);
+    const atas = [yesMint, noMint].map((m) => createAssociatedTokenAccountIdempotentInstruction(p, getAssociatedTokenAddressSync(m, p), p, m));
+    const ixs: TransactionInstruction[] = [...atas];
+    if (BigInt(lp.shares.toString()) > 0n) ixs.push(await this.pm.ix.withdrawLiquidity({ signer: p, market, sharesToBurn: lp.shares }));
+    ixs.push(await this.pm.ix.claimLpResiduals({ signer: p, market }));
+    ixs.push(await this.pm.ix.claimWinnings({ signer: p, market }));
+    try {
+      return await this.send(ixs, 600_000);
+    } catch {
+      // withdraw may be refused after resolution; residuals + winnings alone still return most of the seed.
+      return this.send([...atas, await this.pm.ix.claimLpResiduals({ signer: p, market }), await this.pm.ix.claimWinnings({ signer: p, market })], 400_000);
+    }
+  }
+}

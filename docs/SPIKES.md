@@ -35,6 +35,9 @@ when a fact is confirmed or a fallback is applied.
 - `initialize_market`: `authority` is **writable + signer** and pays rent (market, two mints, vault, two Metaplex metadata accounts). Our Authority PDA must hold SOL and sign via `invoke_signed`.
 - `resolve_market`: accounts `signer` (signer) + `market` (writable) only.
 - `swap` accounts include `dao_usdc` and `creator_usdc` (fee split 50/50; creator = market.authority).
+- **Pool state is I80F48.** `reserveYes`, `reserveNo` and `lZero` are fixed-point (value x 2^48) in raw 6-dp units; decode all three with `i80f48ToNumber`. `Number(reserveYes)` is off by 2^48.
+- **Quote against the accrued pool, not the stored one.** `swap` first runs `accrue_first` (anchor/programs/pm_amm/src/accrual.rs in sparkfun-labs/pm-amm): price = Phi((y-x)/lEff(lastAccrualTs)), then reserves are rebuilt at that price for lEff(now), i.e. scaled by sqrt((T-now)/(T-lastAccrualTs)). Using stored reserves with lEff(now) over-promises output and the buy fails `SlippageExceeded` (6007 = output < min_output; 6005 InsufficientOutput = output 0). `apps/keeper/src/pool.ts` models this and quotes 20 s ahead. Verified: quote for 2 YES -> 2.000109 YES delivered.
+- Current pm-AMM source: github.com/sparkfun-labs/pm-amm, program under `anchor/programs/pm_amm/`.
 
 ## S1 — Anchor/Solana versions; Pyth SDK builds beside them
 
@@ -113,6 +116,9 @@ Script `scripts/spike-s2-lifecycle.ts`, market `FXeyooJBzzdWWse5rLmZqtaXuSjv8cba
 ## Decisions
 
 - 2026-12-06 — **Small demo covers.** Keep SEED_USDC = 50. Cover per market is capped near MAX_COVER_SHARE × the pool's YES reserve (≈ 12 mUSDC at a 50 mUSDC seed and a low price). The Shield sheet shows "Max cover" and clamps the cover selector to it; demo positions use small margins (≈ 10 mUSDC). Revisit if the treasury grows.
+- 2026-12-06 — **Demo windows use a finer grid and a cheaper seed** (Demo only; Day/Week follow SPEC Section 3 unchanged). `DEMO_STRIKE_STEP` = 0.01 (SOL) and `DEMO_MIN_DISTANCE` = 0.05%, because a 10-minute market at a 0.50 step and 1% distance is almost never touched on camera. Demo pools seed at min(fair, 50%): a near-spot Demo market is ~90% fair, and at that price the pool holds ~1 YES, so MAX_COVER_SHARE would cap cover at ~0.3 mUSDC. Play money, so the subsidy is acceptable.
+- 2026-12-06 — **Cut for now: rebalancer and backfill jobs** (cut line 2 for the rebalancer). Pools are seeded at fair price. The watcher polls Hermes every second; a wick shorter than that can be missed until backfill lands (M5 if time allows).
+- 2026-12-06 — **Seed recycling.** After `resolve`, the resolver calls `withdraw_liquidity` (if shares remain), `claim_lp_residuals` and `claim_winnings` for the treasury, so Day markets do not drain 350 mUSDC a day.
 
 ## M1 lifecycle on devnet — PASS 2026-12-06
 
@@ -124,3 +130,12 @@ Script `scripts/spike-s2-lifecycle.ts`, market `FXeyooJBzzdWWse5rLmZqtaXuSjv8cba
   - claim + `mark_claimed`: +0.972417 mUSDC for 0.972417 YES, so 1 mUSDC per share (`4gu8sfNC…`).
 - First attempt failed by design: a cover of 1 mUSDC on a 0.5 mUSDC buy at a YES price of 0.5 returned only 0.97 YES, and `record_shield` rejected it with InsufficientYes. Cover must come from the actual swap output; M2's quote search does this. The script uses 0.45.
 - Invariant tests: 26/26 pass in LiteSVM (`cargo test --test invariants`).
+
+## M2 SDK and keeper — PASS 2026-12-06
+
+- SDK unit tests: 30/30 (pricing vectors 0.0255 and 0.413, strike, expiry, Demo grid, quote search, PDAs). Keeper: 2/2 (pool decoding, accrual re-projection).
+- Keeper ran with no manual step and created the core ladder: Day 12-07 below 59.5/58/56.5/55 and above 63/64.5/67.5; Week 12-11 below 55/52/49. Each pool was seeded at fair price (sigma 1.43 from 168 Phoenix 1h candles x 1.2).
+- Near-spot Demo market `Bg3VkdvcwudpKQ98UU4FC3NdRiwtYRK8nHiKy9due2wS` (below 61.35, created through `POST /markets/ensure`): the watcher touched it at 61.3474 (`5Sf8ZpbA…`), and the resolver resolved it YES at expiry (`2GdHKr4y…`) and recycled the treasury LP (`4Gv6fxu8…`).
+- `GET /quote` execution (`scripts/m2-check.ts`): quote for 2 YES -> amountIn 1.026993 mUSDC -> 2.000109 YES received (floor 1.98). Tx `5keynnDx…`.
+- In the same run, the market the script bought (below 61.29) was not touched: SOL rose to 61.77. The resolver correctly resolved it NO after grace (`3MCP5zXL…`). The script's final "resolved YES" line depends on price, so it reported FAIL for that market. The touch criterion is met by the 61.35 market above.
+- The resolver also cleared the leftover M1 debris (two untouched markets resolved NO and recycled).

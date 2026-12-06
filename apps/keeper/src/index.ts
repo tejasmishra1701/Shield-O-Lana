@@ -1,14 +1,132 @@
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
-import { PM_AMM_PROGRAM_ID } from "@shield/sdk";
+import { PublicKey } from "@solana/web3.js";
+import { Direction, Side, TOUCH_GRACE, Window } from "@shield/sdk";
+import { Keeper } from "./keeper.js";
+import { env } from "./env.js";
 
+const keeper = new Keeper();
 const app = new Hono();
 const startedAt = Date.now();
+const json = (x: unknown) => JSON.parse(JSON.stringify(x, (_k, v) => (typeof v === "bigint" ? v.toString() : v)));
 
-app.get("/health", (c) =>
-  c.json({ ok: true, uptimeSecs: Math.round((Date.now() - startedAt) / 1000), pmAmm: PM_AMM_PROGRAM_ID }),
+// ---------- jobs ----------
+
+function every(name: string, ms: number, fn: () => Promise<void>) {
+  let running = false;
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      await fn();
+    } catch (e: any) {
+      keeper.beat(name, false, String(e?.message ?? e).slice(0, 200));
+      console.error(`[${name}]`, e?.message ?? e);
+    } finally {
+      running = false;
+    }
+  };
+  void tick();
+  setInterval(tick, ms);
+}
+
+// ---------- HTTP ----------
+
+app.get("/health", async (c) =>
+  c.json({
+    ok: true,
+    uptimeSecs: Math.round((Date.now() - startedAt) / 1000),
+    jobs: keeper.heartbeats,
+    sigma: keeper.sigmaInfo(),
+    balances: await keeper.chain.balances().catch((e) => ({ error: e.message })),
+  }),
 );
 
-const port = Number(process.env.PORT ?? 8787);
-serve({ fetch: app.fetch, port });
-console.log(`keeper listening on :${port}`);
+app.get("/markets", async (c) => {
+  const [markets, spot, sigma] = await Promise.all([keeper.listMarkets(), keeper.latest(), keeper.sigmaAnnual()]);
+  const rows = await Promise.all(
+    markets.map(async (m) => {
+      const live = m.status === "Open" || m.status === "Touched";
+      const pool = live ? await keeper.chain.pool(m.pmMarket).catch(() => null) : null;
+      return {
+        ...m,
+        poolPrice: pool?.price ?? null,
+        fairPrice: m.status === "Open" ? keeper.fairPrice(spot.price, m.strike, sigma, m.expiryTs) : m.status === "Touched" ? 1 : null,
+        reserveYes: pool ? pool.reserveYes / 1e6 : null,
+        reserveNo: pool ? pool.reserveNo / 1e6 : null,
+      };
+    }),
+  );
+  rows.sort((a, b) => a.expiryTs - b.expiryTs || a.strike - b.strike);
+  return c.json(json({ spot: spot.price, publishTime: spot.publishTime, sigma, markets: rows }));
+});
+
+app.get("/quote", async (c) => {
+  const q = c.req.query();
+  const side = q.side as Side;
+  const window = (q.window ?? "day") as Window;
+  if (!["long", "short"].includes(side) || !["day", "week", "demo"].includes(window)) return c.json({ error: "side must be long|short, window day|week|demo" }, 400);
+  const liq = Number(q.liq);
+  const cover = Number(q.cover);
+  if (!(liq > 0) || !(cover > 0)) return c.json({ error: "liq and cover must be positive numbers" }, 400);
+  try {
+    const r = await keeper.quote({ asset: (q.asset ?? "SOL") as any, side, liq, cover, window, expiry: q.expiry ? Number(q.expiry) : undefined });
+    return c.json(json(r));
+  } catch (e: any) {
+    return c.json({ error: e.message }, 400);
+  }
+});
+
+const ensureHits = new Map<string, number[]>();
+app.post("/markets/ensure", async (c) => {
+  const ip = c.req.header("x-forwarded-for")?.split(",")[0].trim() ?? "local";
+  const hits = (ensureHits.get(ip) ?? []).filter((t) => Date.now() - t < 3_600_000);
+  if (hits.length >= 6) return c.json({ error: "rate limited: 6 market creations per hour" }, 429);
+  const b = await c.req.json().catch(() => ({}));
+  const direction = b.direction as Direction;
+  const strike = Number(b.strike);
+  const expiryTs = Number(b.expiry);
+  if (!["below", "above"].includes(direction) || !(strike > 0)) return c.json({ error: "direction below|above and a positive strike are required" }, 400);
+  const window = keeper.validExpiry(expiryTs);
+  if (!window) return c.json({ error: "expiry is not a current Day, Week or Demo boundary" }, 400);
+  const step = keeper.stepFor(window);
+  if (Math.abs(Math.round(strike / step) * step - strike) > 1e-9) return c.json({ error: `strike must be a multiple of ${step}` }, 400);
+  try {
+    hits.push(Date.now());
+    ensureHits.set(ip, hits);
+    return c.json(await keeper.ensure({ direction, strike, expiryTs, window, tag: "ensure" }));
+  } catch (e: any) {
+    return c.json({ error: e.message }, 400);
+  }
+});
+
+app.post("/faucet", async (c) => {
+  const b = await c.req.json().catch(() => ({}));
+  try {
+    new PublicKey(b.wallet);
+  } catch {
+    return c.json({ error: "wallet must be a base58 public key" }, 400);
+  }
+  const r = await fetch("https://pm-amm-devnet.vercel.app/api/faucet", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ wallet: b.wallet }),
+  });
+  return c.json(await r.json().catch(() => ({ error: `faucet returned ${r.status}` })), r.status as any);
+});
+
+// ---------- start ----------
+
+async function main() {
+  await keeper.chain.ensureSetup(TOUCH_GRACE);
+  serve({ fetch: app.fetch, port: env.port() });
+  console.log(`keeper ${keeper.chain.keeper.publicKey.toBase58()} listening on :${env.port()} (demo ${env.demoEnabled() ? "on" : "off"})`);
+  every("watcher", 1_000, () => keeper.watchTick());
+  every("resolver", 60_000, () => keeper.resolverJob());
+  every("ladder", 15 * 60_000, () => keeper.ladderJob());
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
