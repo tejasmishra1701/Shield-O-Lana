@@ -1,0 +1,1 @@
+Liquidation protection for perp traders on Solana. A shield at your liquidation price pays your margin back, or tops it up, the moment price touches it. Barrier markets priced by the PREDICT pm-AMM and settled by signed Pyth prices anyone can submit.

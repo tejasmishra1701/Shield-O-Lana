@@ -141,7 +141,7 @@ function ManualForm({ spots, onAdd }: { spots: Partial<Record<Asset, number>> | 
   }
 
   function demoPosition() {
-    // A position about 0.35% from liquidation, so a 10-minute Demo shield sits ~0.1% from spot.
+    // A position about 0.35% from liquidation, so a 10-minute Demo shield sits ~0.1% from spot and is likely touched while you watch.
     if (!spot) return;
     setSide("long");
     setEntry(spot.toFixed(2));

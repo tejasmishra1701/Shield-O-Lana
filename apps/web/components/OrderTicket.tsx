@@ -8,7 +8,9 @@ import { BRAND } from "@/lib/brand";
 /** Shield::venue for cover bought inside an order ticket. */
 const VENUE_TICKET = 2;
 const KEY = "stave.venue.v1";
-const LEVERAGE = [5, 10, 20] as const;
+const LEVERAGE = [5, 10, 20];
+/** Demo only: at 75x liquidation sits about 0.33% from entry, so a 10-minute shield is likely touched while you watch. */
+const DEMO_LEVERAGE = 75;
 const DEMO = process.env.NEXT_PUBLIC_ENABLE_DEMO === "true";
 const WINDOWS: Window[] = DEMO ? ["demo", "day", "week"] : ["day", "week"];
 const WINDOW_LABEL: Record<Window, string> = { demo: "10 min", day: "Day", week: "Week" };
@@ -190,7 +192,7 @@ export function OrderTicket({ onPlaced }: { onPlaced?: () => void }) {
         <div className="ticket-lev">
           <span>Leverage</span>
           <div className="seg">
-            {LEVERAGE.map((l) => (
+            {(DEMO && win === "demo" ? [...LEVERAGE, DEMO_LEVERAGE] : LEVERAGE).map((l) => (
               <button key={l} className={leverage === l ? "on" : ""} aria-pressed={leverage === l} onClick={() => (setLeverage(l), setPhase({ kind: "idle" }))}>
                 {l}x
               </button>
@@ -235,7 +237,7 @@ export function OrderTicket({ onPlaced }: { onPlaced?: () => void }) {
               <span className="secondary">Cover lasts</span>
               <div className="seg">
                 {WINDOWS.map((x) => (
-                  <button key={x} className={win === x ? "on" : ""} aria-pressed={win === x} onClick={() => (setWin(x), setPhase({ kind: "idle" }))}>
+                  <button key={x} className={win === x ? "on" : ""} aria-pressed={win === x} onClick={() => (setWin(x), x !== "demo" && leverage === DEMO_LEVERAGE && setLeverage(20), setPhase({ kind: "idle" }))}>
                     {WINDOW_LABEL[x]}
                   </button>
                 ))}

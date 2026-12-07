@@ -1,20 +1,22 @@
-# Demo video: 3 minutes
+# Demo video voice script
 
-Recorded on https://staveshield.vercel.app with the guest wallet. About 430 spoken words; read at a calm pace, it lands near 2:50.
-
-**Before you record**
-- Fund the guest wallet from the faucet. Open a 10-minute demo market a little below spot from the Markets page, or let the keeper's ladder supply one, so the touch happens on camera.
-- Keep three tabs ready: the Venue page, My Shields and the Solana explorer.
-- Screen at 1440 wide, dark theme, browser zoom 100%.
+For `docs/demo/stave-demo.mp4` (1920×1080). Read it over the video; each block starts at the time shown. About 400 words, a calm pace of 140 to 150 words a minute. Everything on screen is a real devnet transaction, except the perp order on the Venue page, which is simulated.
 
 | Time | On screen | Say |
 |---|---|---|
-| 0:00–0:20 | Landing page, the 7-day replay chart | "A 10x long dies to a 10% move. In crypto, that move can last a minute and come back. You were right about the direction and you still lost your whole margin. Stave fixes the minute." |
-| 0:20–0:45 | Positions: a demo SOL long, then the Shield sheet | "Stave reads your position, here a live Phoenix view or one you enter by hand, and puts a shield a hair inside your liquidation price. The premium is the market's odds of a touch: about two and a half percent for a day. You see it, and the fair price next to it, before you sign." |
-| 0:45–1:20 | Venue page: order ticket, tick "Add a shield", place the order, one wallet signature | "Better still, inside the exchange. This order ticket has one extra checkbox. One signature opens the position, buys the cover, and delegates the payout to a margin account. The perp order is simulated here; the shield and the delegation are real devnet transactions." |
-| 1:20–1:55 | Price crosses the strike. Row turns "Touched, topping up", then "Margin topped up"; margin rises and the liquidation price moves away. Click the tx into the explorer | "Price touches. The keeper posts the signed Pyth price, the program checks it, and auto_claim pays the cover straight into margin, before expiry, with nothing for me to sign. More collateral means the liquidation moves away. The wick is now the moment you get paid." |
-| 1:55–2:15 | My Shields: Prove a touch; Markets ladder | "Nobody decides the outcome. Any signed Pyth price at the strike resolves it, and anyone can submit one, even after the fact. Our program is the only authority over these pm-AMM markets." |
-| 2:15–2:40 | Earn: Vault panel, deposit into today's series | "Someone has to sell this cover. The vault lets anyone do it: deposit into a daily series, the program spreads it over that day's pools and nowhere else, and you get your share back at settlement, premiums in or cover out." |
-| 2:40–3:00 | Stats page, then the logo | "Barrier markets priced by the PREDICT pm-AMM, settled by Pyth, on Solana, where a two-dollar premium makes sense. Stave: stave off the wick." |
+| 0:00 | Title card | "A wick takes your margin. Stave pays it back." |
+| 0:05 | Landing page, the wick chart and the 7-day numbers | "If you trade perps with leverage, a ten percent move liquidates you, and in crypto that move can last one minute and come straight back. You were right about the direction and you still lost everything. Stave sells protection against exactly that minute." |
+| 0:19 | Positions: add a 10x SOL long, open the shield sheet | "Bring a position from any venue, or watch a Phoenix wallet. Stave places a shield just inside your liquidation price." |
+| 0:26 | Day and Week quotes, fair price, the exclusion line | "The premium is the market's odds of a touch. Here a day of cover costs about nine percent of it, about ninety cents on ten dollars; a week costs fifty-five. The fair price sits beside it, and the sheet says plainly what is not covered." |
+| 0:37 | Fill a demo position, buy a 10-minute shield, View transaction | "To watch a live touch, we buy a ten-minute demo shield right next to the price. One signature, and it is on-chain." |
+| 0:55 | Venue: order ticket, Long, 10 min, 75x, both boxes ticked, place the order | "Now the way a trader should see it: inside an exchange's order ticket. One checkbox adds the shield, a second sends the payout into margin. One signature opens the position, buys the cover and delegates the payout. The perp order here is simulated; the shield is real." |
+| 1:15 | Markets: odds by strike, the ladder, a trade sheet | "Every strike is a pool on the PREDICT pm-AMM. Gold is the pool price, the line is fair value, and anyone can trade either side." |
+| 1:29 | Earn: the vault, deposit 10 | "Someone has to sell this cover. The vault takes one deposit, and when deposits close the program spreads it over that day's pools, and nowhere else. It returns the premiums, minus any cover paid." |
+| 1:48 | Replay | "Replay asks the honest question: over the last seven days, would Stave have paid?" |
+| 1:56 | My Shields: touched at $61.75, claim 10 USDC | "Then SOL dips and touches the strike. The keeper posts the signed Pyth price, the program verifies it, and ten dollars of cover is mine to claim. If the keeper ever missed it, anyone could prove the touch." |
+| 2:10 | Venue: Margin topped up, margin 10 → 19.90, liquidation moved away | "And on the venue position, nobody signed anything. The cover landed as margin at the touch, so the liquidation price moved away from the market. The wick paid instead of liquidating." |
+| 2:25 | Stats | "Every trade, payout and fee is on-chain, with a link to each transaction." |
+| 2:33 | How Stave is different | "How is this different? A stop-loss sells at the bottom of the wick; Stave sells nothing. Spare margin sits idle; Stave delivers it only at the touch. A put pays on the close; a barrier pays on the touch. An insurance fund protects the exchange; Stave pays the trader. And no company decides your claim: a signed Pyth price does." |
+| 2:49 | Closing card | "Stave. Stave off the wick." |
 
-**If the touch doesn't come on time:** cut to a shield already marked "Margin topped up" and show its auto_claim transaction in the explorer. Say "here is one that touched earlier" rather than pretending it is live.
+**If you record the voice separately:** most editors (CapCut, Clipchamp on Windows, iMovie) can lay a voice track under a WebM. YouTube also accepts the WebM as it is.
