@@ -5,6 +5,7 @@
 //   account, and after both markets resolve the series settles and the depositor withdraws.
 // The hosted keeper does the touching and resolving. Run:
 //   pnpm --filter @shield/keeper exec tsx src/tools/vault-margin-e2e.ts
+import { writeFileSync } from "node:fs";
 import { ComputeBudgetProgram, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, TransactionInstruction, sendAndConfirmTransaction } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, createApproveInstruction, createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { STATUS, TOUCH_GRACE, configPda, marginPda, marginUsdcPda, shieldPda, toE8, vaultPositionPda } from "@shield/sdk";
@@ -18,6 +19,9 @@ const log = (msg: string) => console.log(`${new Date().toISOString().slice(11, 1
 const SEED = 20;
 const DEPOSIT = 30;
 const SPEND = 0.5;
+// Strike distance from spot. Near spot (the default) a touch is likely, which shows margin delivery but can leave
+// the series nothing to fund; E2E_GAP=0.005 usually lets both pools be funded before any touch.
+const GAP = Number(process.env.E2E_GAP ?? 0.0007);
 
 async function main() {
   const chain = new Chain();
@@ -30,17 +34,21 @@ async function main() {
 
   const depositor = Keypair.generate();
   const trader = Keypair.generate();
+  // Throwaway devnet keys, kept outside the repo so a crash does not strand the deposit.
+  if (process.env.E2E_KEYS_FILE) writeFileSync(process.env.E2E_KEYS_FILE, JSON.stringify({ depositor: [...depositor.secretKey], trader: [...trader.secretKey] }));
   for (const w of [depositor, trader]) await chain.send([SystemProgram.transfer({ fromPubkey: k, toPubkey: w.publicKey, lamports: 0.05 * LAMPORTS_PER_SOL })], 50_000);
   await chain.sendUsdc(depositor.publicKey, DEPOSIT, 0);
   await chain.sendUsdc(trader.publicKey, 5, 0);
   log(`depositor ${depositor.publicKey.toBase58()}, trader ${trader.publicKey.toBase58()}`);
 
+  // Market rent comes from the authority PDA; the keeper tops it up the same way before it creates one.
+  await chain.ensureSetup(TOUCH_GRACE);
   // Two markets close to spot.
   const spot = (await chain.latestPrice("SOL")).price;
   const expiryTs = Math.ceil((now() + 420) / 300) * 300;
   const markets: { direction: "below" | "above"; strike: number; address: string; pmMarket: string; shield?: PublicKey; cover?: bigint; unwound?: boolean; paid?: boolean; settledNo?: boolean }[] = [];
   for (const direction of ["below", "above"] as const) {
-    const strike = Math.round(spot * (direction === "below" ? 0.9993 : 1.0007) * 100) / 100;
+    const strike = Math.round(spot * (direction === "below" ? 1 - GAP : 1 + GAP) * 100) / 100;
     const r = await chain.createAndSeed({ direction, strikeE8: toE8(strike), expiryTs, initialPriceBps: 5000, name: `SOL${direction === "below" ? "<" : ">"}${strike} check`, seedUsdc: SEED });
     markets.push({ direction, strike, address: r.barrier.toBase58(), pmMarket: r.pmMarket.toBase58() });
     log(`market ${direction} ${strike} (spot ${spot}) ${r.barrier.toBase58()}`);
@@ -104,13 +112,21 @@ async function main() {
   const pending = () => markets.some((m) => !m.unwound || (!m.paid && !m.settledNo));
   while (pending()) {
     await sleep(15_000);
+    // A dropped connection only costs one round.
+    try {
     for (const m of markets) {
       const b: any = await program.account.barrierMarket.fetch(new PublicKey(m.address));
       const status = STATUS[b.status as number];
       if (!m.paid && (status === "Touched" || status === "ResolvedYes")) {
         const sig = await chain.autoClaim({ shield: m.shield!, owner: trader.publicKey, cover: m.cover! }, m.address, m.pmMarket, status === "Touched").catch((e) => `failed: ${String(e.message ?? e).slice(0, 300)}`);
         if (sig) {
-          m.paid = !sig.startsWith("failed");
+          // The hosted keeper may have paid it first.
+          const claimed = (await program.account.shield.fetch(m.shield!).catch(() => null))?.claimed === true;
+          m.paid = !sig.startsWith("failed") || claimed;
+          if (sig.startsWith("failed") && claimed) {
+            log(`${m.direction} ${status} at ${Number(b.touchPriceE8) / 1e8}: already paid by the hosted keeper; margin account holds ${await bal(marginUsdc)}`);
+            continue;
+          }
           log(`${m.direction} ${status} at ${Number(b.touchPriceE8) / 1e8}: auto_claim ${sig}; margin account holds ${await bal(marginUsdc)}`);
         } else log(`${m.direction} ${status}: treasury short of NO, the claim waits for expiry`);
       }
@@ -119,6 +135,9 @@ async function main() {
         log(`${m.direction} ${status}: vault_unwind ${await chain.vaultUnwind(id, m)}; series holds ${await bal(v.usdc)}`);
         m.unwound = true;
       }
+    }
+    } catch (e: any) {
+      log(`network hiccup, retrying: ${String(e.message ?? e).slice(0, 120)}`);
     }
   }
 

@@ -49,7 +49,9 @@ export type BarrierView = {
 };
 
 
-export type VaultView = { id: number; closeTs: number; settleTs: number; totalShares: bigint; totalDeployed: bigint; openAllocations: number; settled: boolean; idle: bigint };
+export type VaultView = { id: number; closeTs: number; settleTs: number; totalShares: bigint; totalDeployed: bigint; openAllocations: number; settled: boolean; idle: bigint;
+  /** False for test series opened before the collateral account was pinned: the program refuses every step on them. */
+  pinned: boolean };
 
 export type LatestPrice = { priceE8: bigint; price: number; publishTime: number; data: string[] };
 
@@ -519,8 +521,10 @@ export class Chain {
     return Promise.all(
       all.map(async ({ account: a }) => {
         const id = Number(a.vaultId);
-        const idle = await this.conn.getTokenAccountBalance(this.vaultKeys(id).usdc).then((b) => BigInt(b.value.amount)).catch(() => 0n);
-        return { id, closeTs: Number(a.depositsCloseTs), settleTs: Number(a.settleTs), totalShares: big(a.totalShares), totalDeployed: big(a.totalDeployed), openAllocations: a.openAllocations, settled: a.settled, idle };
+        const bal = await this.conn.getTokenAccountBalance(this.vaultKeys(id).usdc).then((b) => BigInt(b.value.amount)).catch(() => null);
+        const idle = bal ?? 0n;
+        const pinned = bal !== null;
+        return { id, closeTs: Number(a.depositsCloseTs), settleTs: Number(a.settleTs), totalShares: big(a.totalShares), totalDeployed: big(a.totalDeployed), openAllocations: a.openAllocations, settled: a.settled, idle, pinned };
       }),
     );
   }

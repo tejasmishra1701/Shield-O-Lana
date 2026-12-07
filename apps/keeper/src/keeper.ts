@@ -456,7 +456,7 @@ export class Keeper {
     const markets = await this.listMarkets(30_000);
     const byAddress = new Map(markets.map((m) => [m.address, m]));
     for (const v of vaults) {
-      if (v.settled) continue;
+      if (v.settled || !v.pinned) continue;
       try {
         if (t >= v.closeTs && t < v.settleTs && v.idle >= VAULT_MIN_DEPLOY) {
           // Pools of this series' own expiry, with enough life left to be worth underwriting.
